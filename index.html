@@ -62,11 +62,12 @@
         @media print {
             body { background-color: #ffffff !important; }
             #vistaBusqueda > div:not(#seccionReporteDetalladoContenedor) { display: none !important; }
-            #pantallaCargandoCliente, #vistaTarjeta, .nav-modulos, .no-print { display: none !important; }
+            #pantallaCargandoCliente, #vistaTarjeta, .nav-modulos, .no-print, .col-accion-pago { display: none !important; }
             .collapse { display: block !important; }
         }
 
         html.es-cliente #vistaBusqueda { display: none !important; }
+        html.es-cliente .col-accion-pago { display: none !important; }
     </style>
 
     <script>
@@ -514,6 +515,7 @@
                         <th>CARGO</th>
                         <th>SALDO</th>
                         <th>FECHA</th>
+                        <th class="col-accion-pago no-print" style="width: 95px;">ACCIONES</th>
                     </tr>
                 </thead>
                 <tbody id="cuerpoTablaPagos"></tbody>
@@ -521,6 +523,53 @@
         </div>
     </div>
 
+</div>
+
+<!-- MODAL PARA EDITAR MOVIMIENTO EN TARJETA AZUL -->
+<div class="modal fade" id="modalEditarMovimiento" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-primary shadow">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">✏️ Corregir Movimiento #<span id="lblEditPagoNum">01</span></h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editPagoIndex">
+                <div class="row g-3">
+                    <div class="col-6">
+                        <label class="form-label small fw-bold">Abono ($)</label>
+                        <input type="number" step="0.01" id="editPagoAbono" class="form-control">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-bold">Cargo Atraso ($)</label>
+                        <input type="number" step="0.01" id="editPagoCargo" class="form-control">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-bold text-primary">🏷️ Descuento ($)</label>
+                        <input type="number" step="0.01" id="editPagoDescuento" class="form-control border-primary">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-bold">Método de Pago</label>
+                        <select id="editPagoMetodo" class="form-select">
+                            <option value="Transferencia">Transferencia</option>
+                            <option value="Depósito">Depósito</option>
+                            <option value="Efectivo">Efectivo</option>
+                            <option value="Descuento">Descuento</option>
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold text-danger">📅 Fecha (DD/MM)</label>
+                        <input type="text" id="editPagoFecha" class="form-control border-danger fw-bold" placeholder="Ej: 21/11" maxlength="5">
+                        <small class="text-muted">Formato día/mes a 2 dígitos (ejemplo: <strong>21/11</strong> o <strong>28/11</strong>).</small>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer bg-light">
+                <button type="button" class="btn btn-secondary btn-sm fw-bold" data-bs-dismiss="modal">Cancelar</button>
+                <button type="button" class="btn btn-primary btn-sm fw-bold" onclick="guardarEdicionMovimiento()">💾 Guardar Corrección</button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <!-- Bootstrap 5 JavaScript Bundle -->
@@ -1680,9 +1729,95 @@
                 <td>${formatearDinero(cargoVal)}</td>
                 <td class="text-danger fw-bold">${formatearDinero(saldo)}</td>
                 <td>${pago.fecha}</td>
+                <td class="col-accion-pago no-print">
+                    <div class="d-flex justify-content-center gap-1">
+                        <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" onclick="abrirModalEditarMovimiento(${i})" title="Editar fecha o importe">✏️</button>
+                        <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" onclick="eliminarMovimientoHistorial(${i})" title="Eliminar movimiento">🗑️</button>
+                    </div>
+                </td>
             </tr>`;
             tabla.innerHTML += fila;
         });
+    }
+
+    function abrirModalEditarMovimiento(indexPago) {
+        const cliente = clientesBD[clienteSeleccionadoIndex];
+        if (!cliente || !cliente.historialPagos || !cliente.historialPagos[indexPago]) return;
+
+        const pago = cliente.historialPagos[indexPago];
+        document.getElementById("lblEditPagoNum").innerText = String(indexPago + 1).padStart(2, '0');
+        document.getElementById("editPagoIndex").value = indexPago;
+        document.getElementById("editPagoAbono").value = parseFloat(pago.abono) || 0;
+        document.getElementById("editPagoCargo").value = parseFloat(pago.cargo) || 0;
+        document.getElementById("editPagoDescuento").value = parseFloat(pago.descuento) || 0;
+        document.getElementById("editPagoMetodo").value = pago.metodoPago || "Transferencia";
+        document.getElementById("editPagoFecha").value = pago.fecha || "";
+
+        const modalEl = document.getElementById("modalEditarMovimiento");
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+    }
+
+    async function guardarEdicionMovimiento() {
+        const cliente = clientesBD[clienteSeleccionadoIndex];
+        const indexPago = parseInt(document.getElementById("editPagoIndex").value, 10);
+        if (!cliente || isNaN(indexPago) || !cliente.historialPagos[indexPago]) return;
+
+        const nuevoAbono = parseFloat(document.getElementById("editPagoAbono").value) || 0;
+        const nuevoCargo = parseFloat(document.getElementById("editPagoCargo").value) || 0;
+        const nuevoDescuento = parseFloat(document.getElementById("editPagoDescuento").value) || 0;
+        const nuevoMetodo = document.getElementById("editPagoMetodo").value;
+        const nuevaFecha = document.getElementById("editPagoFecha").value.trim();
+
+        if (!/^\d{2}\/\d{2}$/.test(nuevaFecha)) {
+            alert("Ingresa una fecha válida en formato DD/MM (por ejemplo: 21/11).");
+            return;
+        }
+
+        const historialActualizado = [...cliente.historialPagos];
+        const registroActualizado = {
+            ...historialActualizado[indexPago],
+            abono: nuevoAbono,
+            cargo: nuevoCargo,
+            descuento: nuevoDescuento,
+            metodoPago: nuevoMetodo,
+            fecha: nuevaFecha
+        };
+        historialActualizado[indexPago] = registroActualizado;
+
+        try {
+            await updateDoc(doc(db, "clientes", cliente.id), {
+                historialPagos: historialActualizado
+            });
+            const modalEl = document.getElementById("modalEditarMovimiento");
+            const modal = bootstrap.Modal.getInstance(modalEl);
+            if (modal) modal.hide();
+        } catch (error) {
+            console.error("Error al editar movimiento:", error);
+            alert("No se pudo actualizar el movimiento en Firestore.");
+        }
+    }
+
+    async function eliminarMovimientoHistorial(indexPago) {
+        const cliente = clientesBD[clienteSeleccionadoIndex];
+        if (!cliente || !cliente.historialPagos || !cliente.historialPagos[indexPago]) return;
+
+        const pago = cliente.historialPagos[indexPago];
+        const num = String(indexPago + 1).padStart(2, '0');
+        const resumen = `Movimiento #${num} | Abono: ${formatearDinero(pago.abono || 0)} | Cargo: ${formatearDinero(pago.cargo || 0)} | Fecha: ${pago.fecha}`;
+
+        if (!confirm(`¿Seguro que deseas eliminar este renglón?\n\n${resumen}`)) return;
+
+        const historialActualizado = cliente.historialPagos.filter((_, idx) => idx !== indexPago);
+
+        try {
+            await updateDoc(doc(db, "clientes", cliente.id), {
+                historialPagos: historialActualizado
+            });
+        } catch (error) {
+            console.error("Error al eliminar movimiento:", error);
+            alert("No se pudo eliminar el movimiento en Firestore.");
+        }
     }
 
     async function agregarPagoAClienteActual() {
@@ -2060,6 +2195,9 @@
     window.activarModoEdicion = activarModoEdicion;
     window.eliminarClienteActual = eliminarClienteActual;
     window.agregarPagoAClienteActual = agregarPagoAClienteActual;
+    window.abrirModalEditarMovimiento = abrirModalEditarMovimiento;
+    window.guardarEdicionMovimiento = guardarEdicionMovimiento;
+    window.eliminarMovimientoHistorial = eliminarMovimientoHistorial;
     window.mostrarBuscador = mostrarBuscador;
     window.compartirPorWhatsApp = compartirPorWhatsApp;
     window.ajustarMetaManual = ajustarMetaManual;
