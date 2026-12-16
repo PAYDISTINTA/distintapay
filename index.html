@@ -104,6 +104,21 @@
     </div>
 
 
+    <!-- CAMBIAR CONTRASEÑA -->
+    <div id="pantallaCambiarContrasena" class="position-fixed top-0 start-0 w-100 h-100 d-none align-items-center justify-content-center" style="background:rgba(15,23,42,.55);z-index:3000;">
+      <div class="card card-modulo p-4" style="max-width:420px;width:92%;">
+        <h4 class="fw-bold mb-3">Cambiar contraseña</h4>
+        <label class="form-label fw-semibold">Contraseña actual</label>
+        <input id="inputContrasenaActual" type="password" class="form-control mb-3" autocomplete="current-password">
+        <label class="form-label fw-semibold">Contraseña nueva</label>
+        <input id="inputContrasenaNueva" type="password" class="form-control mb-3" autocomplete="new-password" placeholder="Mínimo 8 caracteres">
+        <label class="form-label fw-semibold">Repite la contraseña nueva</label>
+        <input id="inputContrasenaNueva2" type="password" class="form-control mb-3" autocomplete="new-password">
+        <div id="mensajeCambioContrasena" class="alert d-none py-2"></div>
+        <div class="d-flex gap-2"><button id="btnCancelarCambioContrasena" class="btn btn-outline-secondary flex-fill">Cancelar</button><button id="btnGuardarContrasena" class="btn btn-primary flex-fill fw-bold">Guardar</button></div>
+      </div>
+    </div>
+
     <!-- Indicador de carga para clientes -->
     <div id="pantallaCargandoCliente" class="text-center py-5 d-none">
         <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;" role="status"></div>
@@ -125,7 +140,7 @@
             </div>
             <div class="text-end">
                 <span class="badge bg-primary fs-6 px-3 py-2">Clientes Activos: <span id="lblSumaTotalActiva">0</span></span>
-                <div class="mt-2"><span id="lblUsuarioActual" class="small text-muted me-2"></span><button id="btnSalir" class="btn btn-outline-secondary btn-sm">Salir</button></div>
+                <div class="mt-2"><span id="lblUsuarioActual" class="small text-muted me-2"></span><button id="btnCambiarContrasena" class="btn btn-outline-primary btn-sm me-2">Cambiar contraseña</button><button id="btnSalir" class="btn btn-outline-secondary btn-sm">Salir</button></div>
             </div>
         </div>
 
@@ -605,7 +620,7 @@
     import { 
         getFirestore, collection, addDoc, onSnapshot, doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch 
     } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-firestore.js";
-    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-auth.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, EmailAuthProvider, reauthenticateWithCredential, updatePassword } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-auth.js";
 
     const firebaseConfig = {
         apiKey: "AIzaSyAYeGb5fF4DZ0lEXbxaZElqv1R9-a_cmsQ",
@@ -2334,6 +2349,32 @@
     });
     document.getElementById("inputContrasena").addEventListener("keydown", (e) => {
         if (e.key === "Enter") document.getElementById("btnEntrar").click();
+    });
+    const pantallaCambiarContrasena = document.getElementById("pantallaCambiarContrasena");
+    const mensajeCambioContrasena = document.getElementById("mensajeCambioContrasena");
+    function mostrarMensajeCambio(msg, ok) { mensajeCambioContrasena.innerText = msg; mensajeCambioContrasena.className = "alert py-2 " + (ok ? "alert-success" : "alert-danger"); }
+    function cerrarCambioContrasena() { pantallaCambiarContrasena.classList.add("d-none"); pantallaCambiarContrasena.classList.remove("d-flex"); ["inputContrasenaActual","inputContrasenaNueva","inputContrasenaNueva2"].forEach(id => document.getElementById(id).value = ""); mensajeCambioContrasena.className = "alert d-none py-2"; }
+    document.getElementById("btnCambiarContrasena").addEventListener("click", () => { pantallaCambiarContrasena.classList.remove("d-none"); pantallaCambiarContrasena.classList.add("d-flex"); document.getElementById("inputContrasenaActual").focus(); });
+    document.getElementById("btnCancelarCambioContrasena").addEventListener("click", cerrarCambioContrasena);
+    document.getElementById("btnGuardarContrasena").addEventListener("click", async () => {
+        const actual = document.getElementById("inputContrasenaActual").value;
+        const nueva = document.getElementById("inputContrasenaNueva").value;
+        const nueva2 = document.getElementById("inputContrasenaNueva2").value;
+        if (!auth.currentUser || !auth.currentUser.email) { mostrarMensajeCambio("Tu sesión no está activa. Sal y vuelve a entrar.", false); return; }
+        if (!actual || !nueva || !nueva2) { mostrarMensajeCambio("Completa los tres campos.", false); return; }
+        if (nueva.length < 8) { mostrarMensajeCambio("La contraseña nueva debe tener al menos 8 caracteres.", false); return; }
+        if (nueva !== nueva2) { mostrarMensajeCambio("Las contraseñas nuevas no coinciden.", false); return; }
+        if (nueva === actual) { mostrarMensajeCambio("La contraseña nueva debe ser distinta de la actual.", false); return; }
+        const btn = document.getElementById("btnGuardarContrasena"); btn.disabled = true; btn.innerText = "Guardando...";
+        try {
+            const credencial = EmailAuthProvider.credential(auth.currentUser.email, actual);
+            await reauthenticateWithCredential(auth.currentUser, credencial);
+            await updatePassword(auth.currentUser, nueva);
+            mostrarMensajeCambio("Contraseña actualizada correctamente.", true);
+            setTimeout(cerrarCambioContrasena, 1400);
+        } catch (e) {
+            mostrarMensajeCambio("No se pudo cambiar. Verifica tu contraseña actual e inténtalo de nuevo.", false);
+        } finally { btn.disabled = false; btn.innerText = "Guardar"; }
     });
     document.getElementById("btnSalir").addEventListener("click", async () => { await signOut(auth); window.location.reload(); });
     onAuthStateChanged(auth, (user) => {
