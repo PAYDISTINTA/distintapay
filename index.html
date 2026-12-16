@@ -81,6 +81,29 @@
 
 <div class="container-fluid px-4 my-3">
 
+    <!-- PANTALLA DE ACCESO INTERNO (prueba) -->
+    <div id="pantallaAcceso" class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center" style="background:#f0f4f8;z-index:2000;">
+      <div class="card card-modulo p-4" style="max-width:420px;width:92%;">
+        <div class="text-center mb-2"><img src="logo-distinta.png" alt="Logo" class="logo-negocio" style="max-height:110px;"></div>
+        <h3 class="fw-bold text-center mb-1" id="tituloAcceso">DISTINTA.COM</h3>
+        <p class="text-muted text-center small mb-3">Acceso interno del equipo</p>
+        <label class="form-label fw-semibold">Aplicación</label>
+        <select id="selectorApp" class="form-select mb-3">
+          <option value="distinta">DistintaPay</option>
+          <option value="z1">ClavijaPay Zona 1</option>
+          <option value="z2">ClavijaPay Zona 2</option>
+        </select>
+        <label class="form-label fw-semibold">Usuario</label>
+        <input id="inputUsuario" class="form-control mb-3" autocomplete="username" placeholder="Ej. ruben">
+        <label class="form-label fw-semibold">Contraseña</label>
+        <input id="inputContrasena" type="password" class="form-control mb-3" autocomplete="current-password">
+        <div id="errorAcceso" class="alert alert-danger d-none py-2"></div>
+        <button id="btnEntrar" class="btn btn-primary w-100 fw-bold">Entrar</button>
+        <small class="text-muted d-block text-center mt-3">Versión de prueba. No publicar todavía.</small>
+      </div>
+    </div>
+
+
     <!-- Indicador de carga para clientes -->
     <div id="pantallaCargandoCliente" class="text-center py-5 d-none">
         <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;" role="status"></div>
@@ -102,6 +125,7 @@
             </div>
             <div class="text-end">
                 <span class="badge bg-primary fs-6 px-3 py-2">Clientes Activos: <span id="lblSumaTotalActiva">0</span></span>
+                <div class="mt-2"><span id="lblUsuarioActual" class="small text-muted me-2"></span><button id="btnSalir" class="btn btn-outline-secondary btn-sm">Salir</button></div>
             </div>
         </div>
 
@@ -579,8 +603,9 @@
 <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-app.js";
     import { 
-        getFirestore, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc, writeBatch 
+        getFirestore, collection, addDoc, onSnapshot, doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch 
     } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-firestore.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-auth.js";
 
     const firebaseConfig = {
         apiKey: "AIzaSyAYeGb5fF4DZ0lEXbxaZElqv1R9-a_cmsQ",
@@ -594,6 +619,34 @@
 
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
+    const auth = getAuth(app);
+
+    const APPS = {
+        distinta: { titulo: "DISTINTA.COM", subtitulo: "Sistema Administrativo y de Cobranza Automatizada (WAHA + IA)", logo: "logo-distinta.png", coleccionClientes: "clientes", coleccionComprobantes: "comprobantes_pendientes" },
+        z1: { titulo: "LA CLAVIJA · ZONA 1", subtitulo: "ClavijaPay Zona 1 — Cobranza en ruta", logo: "logo-clavija.png", coleccionClientes: "clientes_clavija_z1", coleccionComprobantes: "comprobantes_pendientes_clavija_z1" },
+        z2: { titulo: "LA CLAVIJA · ZONA 2", subtitulo: "ClavijaPay Zona 2 — Cobranza en ruta", logo: "logo-clavija.png", coleccionClientes: "clientes_clavija_z2", coleccionComprobantes: "comprobantes_pendientes_clavija_z2" }
+    };
+    const PERMISOS = {
+        ruben: ["distinta", "z1", "z2"],
+        andrea: ["distinta", "z1", "z2"],
+        valeria: ["distinta", "z1", "z2"],
+        araceli: ["distinta", "z1", "z2"],
+        fernando: ["z1", "z2"],
+        david: ["z1"],
+        saul: ["z2"]
+    };
+    const paramsApp = new URLSearchParams(window.location.search);
+    const APP_ACTUAL = APPS[paramsApp.get("app")] ? paramsApp.get("app") : "distinta";
+    const COLECCION_CLIENTES = APPS[APP_ACTUAL].coleccionClientes;
+    const COLECCION_COMPROBANTES = APPS[APP_ACTUAL].coleccionComprobantes;
+    document.title = APPS[APP_ACTUAL].titulo + " - Panel de Control";
+    const selectorAppEl = document.getElementById("selectorApp");
+    if (selectorAppEl) selectorAppEl.value = APP_ACTUAL;
+    const tituloAccesoEl = document.getElementById("tituloAcceso");
+    if (tituloAccesoEl) tituloAccesoEl.innerText = APPS[APP_ACTUAL].titulo;
+    document.querySelectorAll("h3.fw-bold.text-dark.mb-0").forEach(el => { if (el.innerText.includes("DISTINTA")) el.innerText = APPS[APP_ACTUAL].titulo; });
+    document.querySelectorAll("img.logo-negocio").forEach(el => { el.src = APPS[APP_ACTUAL].logo; el.alt = APPS[APP_ACTUAL].titulo + " Logo"; });
+
 
     let clientesBD = [];
     let excepcionesBD = [];
@@ -645,8 +698,66 @@
         return { inicio: viernesInicio, fin: juevesFin };
     }
 
+
+    const COLECCION_ESTADOS_PUBLICOS = "estados_cuenta_publicos";
+    function datosEstadoPublico(cliente) {
+        return {
+            app: APP_ACTUAL,
+            folio: cliente.folio || "",
+            nombre: cliente.nombre || "",
+            telefono: "",
+            direccion: "",
+            zona: "",
+            diaCobro: cliente.diaCobro || "",
+            categoria: cliente.categoria || "Artículos",
+            periodo: cliente.periodo || "Semanal",
+            articulo: cliente.articulo || "",
+            precio: parseFloat(cliente.precio) || 0,
+            cargoAtrasoInicial: parseFloat(cliente.cargoAtrasoInicial) || 0,
+            abonoSemanal: parseFloat(cliente.abonoSemanal) || 0,
+            historialPagos: Array.isArray(cliente.historialPagos) ? cliente.historialPagos : [],
+            actualizadoEn: new Date().toISOString()
+        };
+    }
+    async function sincronizarEstadosPublicos() {
+        const conToken = clientesBD.filter(c => c.tokenEstadoCuenta);
+        await Promise.allSettled(conToken.map(c => setDoc(doc(db, COLECCION_ESTADOS_PUBLICOS, c.tokenEstadoCuenta), datosEstadoPublico(c))));
+    }
+    async function obtenerUrlEstadoCuenta(cliente) {
+        let token = cliente.tokenEstadoCuenta;
+        if (!token) {
+            const bytes = new Uint8Array(32);
+            crypto.getRandomValues(bytes);
+            token = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+            await updateDoc(doc(db, COLECCION_CLIENTES, cliente.id), { tokenEstadoCuenta: token });
+            cliente.tokenEstadoCuenta = token;
+        }
+        await setDoc(doc(db, COLECCION_ESTADOS_PUBLICOS, token), datosEstadoPublico(cliente));
+        return `${window.location.origin}${window.location.pathname}?app=${APP_ACTUAL}&modo=cliente&token=${token}`;
+    }
+    async function cargarEstadoCuentaPublico(token) {
+        const snap = await getDoc(doc(db, COLECCION_ESTADOS_PUBLICOS, token));
+        const panelCarga = document.getElementById("pantallaCargandoCliente");
+        if (!snap.exists()) {
+            if (panelCarga) panelCarga.innerHTML = "<h4 class='fw-bold text-danger mt-3'>Enlace no válido o vencido.</h4>";
+            return;
+        }
+        clientesBD = [{ id: snap.id, ...snap.data() }];
+        if (panelCarga) panelCarga.classList.add("d-none");
+        document.getElementById("pantallaAcceso").classList.add("d-none");
+        seleccionarCliente(0);
+        document.getElementById("seccionAdmin").style.display = "none";
+        document.getElementById("controlesEdicionAdmin").style.display = "none";
+        document.getElementById("btnVolver").style.display = "none";
+        document.getElementById("btnWhatsApp").style.display = "none";
+    }
+
+    let escuchasIniciadas = false;
+    function iniciarEscuchas() {
+      if (escuchasIniciadas) return;
+      escuchasIniciadas = true;
     // Escuchar colección principal de clientes
-    onSnapshot(collection(db, "clientes"), (snapshot) => {
+    onSnapshot(collection(db, COLECCION_CLIENTES), (snapshot) => {
         clientesBD = [];
         snapshot.forEach((doc) => {
             clientesBD.push({ id: doc.id, ...doc.data() });
@@ -666,17 +777,18 @@
         procesarMetricas();
         generarReporteDetalladoPorDias();
         generarRelacionMenores1500();
-        verificarPermisosAcceso();
+        sincronizarEstadosPublicos();
     });
 
     // Escuchar bandeja de excepciones de IA (comprobantes_pendientes)
-    onSnapshot(collection(db, "comprobantes_pendientes"), (snapshot) => {
+    onSnapshot(collection(db, COLECCION_COMPROBANTES), (snapshot) => {
         excepcionesBD = [];
         snapshot.forEach((doc) => {
             excepcionesBD.push({ id: doc.id, ...doc.data() });
         });
         renderizarBandejaExcepciones();
     });
+    }
 
     function renderizarBandejaExcepciones() {
         const contenedor = document.getElementById("contenedorExcepcionesIA");
@@ -793,8 +905,8 @@
         }
 
         try {
-            await updateDoc(doc(db, "clientes", cliente.id), datosActualizar);
-            await deleteDoc(doc(db, "comprobantes_pendientes", idExcepcion));
+            await updateDoc(doc(db, COLECCION_CLIENTES, cliente.id), datosActualizar);
+            await deleteDoc(doc(db, COLECCION_COMPROBANTES, idExcepcion));
             alert(`Abono de ${formatearDinero(montoAplicar)} aplicado al Folio ${cliente.folio} (${cliente.nombre}).${avisoTelGuardado}`);
         } catch (error) {
             console.error("Error al aprobar excepción: ", error);
@@ -805,7 +917,7 @@
     async function rechazarExcepcionIA(idExcepcion) {
         if (confirm("¿Descartar este registro de la bandeja de revisión?")) {
             try {
-                await deleteDoc(doc(db, "comprobantes_pendientes", idExcepcion));
+                await deleteDoc(doc(db, COLECCION_COMPROBANTES, idExcepcion));
             } catch (error) {
                 console.error("Error al descartar: ", error);
             }
@@ -829,7 +941,7 @@
         const cargoAtrasoInicial = parseFloat(document.getElementById("regCargoAtraso").value) || 0;
 
         try {
-            await addDoc(collection(db, "clientes"), {
+            await addDoc(collection(db, COLECCION_CLIENTES), {
                 folio,
                 nombre,
                 telefono,
@@ -1658,7 +1770,7 @@
             const abonoNue = parseFloat(document.getElementById("editAbono").value) || 0;
 
             try {
-                const ref = doc(db, "clientes", cliente.id);
+                const ref = doc(db, COLECCION_CLIENTES, cliente.id);
                 await updateDoc(ref, {
                     nombre: nombreNue,
                     telefono: telefonoNue,
@@ -1684,7 +1796,7 @@
         const cliente = clientesBD[clienteSeleccionadoIndex];
         if (confirm(`¿Borrar permanentemente la cuenta de ${cliente.nombre}?`)) {
             try {
-                await deleteDoc(doc(db, "clientes", cliente.id));
+                await deleteDoc(doc(db, COLECCION_CLIENTES, cliente.id));
                 clienteSeleccionadoIndex = null;
                 mostrarBuscador();
             } catch (error) {
@@ -1786,7 +1898,7 @@
         historialActualizado[indexPago] = registroActualizado;
 
         try {
-            await updateDoc(doc(db, "clientes", cliente.id), {
+            await updateDoc(doc(db, COLECCION_CLIENTES, cliente.id), {
                 historialPagos: historialActualizado
             });
             const modalEl = document.getElementById("modalEditarMovimiento");
@@ -1811,7 +1923,7 @@
         const historialActualizado = cliente.historialPagos.filter((_, idx) => idx !== indexPago);
 
         try {
-            await updateDoc(doc(db, "clientes", cliente.id), {
+            await updateDoc(doc(db, COLECCION_CLIENTES, cliente.id), {
                 historialPagos: historialActualizado
             });
         } catch (error) {
@@ -1853,7 +1965,7 @@
         }];
 
         try {
-            const ref = doc(db, "clientes", cliente.id);
+            const ref = doc(db, COLECCION_CLIENTES, cliente.id);
             await updateDoc(ref, { historialPagos: nuevoHistorial });
             document.getElementById("inputAbono").value = "";
             document.getElementById("inputCargo").value = "0";
@@ -1869,7 +1981,7 @@
         document.getElementById("vistaBusqueda").classList.remove("d-none");
     }
 
-    function compartirPorWhatsApp() {
+    async function compartirPorWhatsApp() {
         const cliente = clientesBD[clienteSeleccionadoIndex];
         let totalPagado = (cliente.historialPagos || []).reduce((sum, p) => sum + (parseFloat(p.abono) || 0), 0);
         let totalDescuentos = (cliente.historialPagos || []).reduce((sum, p) => sum + (parseFloat(p.descuento) || 0), 0);
@@ -1900,7 +2012,7 @@
             fraseConfirmacion = `Agradecemos confirmar la fecha de su pago. Para cualquier duda o aclaración, por favor contáctenos.\n\n`;
         }
 
-        const url = `${window.location.origin}${window.location.pathname}?folio=${cliente.folio}&modo=cliente`;
+        const url = await obtenerUrlEstadoCuenta(cliente);
         const mensaje = `Hola *${cliente.nombre}*, te compartimos tu estado de cuenta en DISTINTA.COM.\n\n` +
                         `🔹 *Crédito N°:* ${cliente.folio}\n` +
                         `🔹 *Concepto:* ${cliente.articulo}\n` +
@@ -1916,24 +2028,7 @@
     }
 
     function verificarPermisosAcceso() {
-        const parametros = new URLSearchParams(window.location.search);
-        const modo = parametros.get("modo");
-        const folioBuscado = parametros.get("folio");
-
-        if (modo === "cliente" && folioBuscado && clientesBD.length > 0) {
-            const index = clientesBD.findIndex(c => c.folio === folioBuscado);
-            if (index !== -1) {
-                const panelCarga = document.getElementById("pantallaCargandoCliente");
-                if (panelCarga) panelCarga.classList.add("d-none");
-
-                seleccionarCliente(index);
-
-                document.getElementById("seccionAdmin").style.display = "none";
-                document.getElementById("controlesEdicionAdmin").style.display = "none";
-                document.getElementById("btnVolver").style.display = "none";
-                document.getElementById("btnWhatsApp").style.display = "none";
-            }
-        }
+        // El modo cliente seguro se carga por token en onAuthStateChanged.
     }
 
     // =========================================================================
@@ -2084,7 +2179,7 @@
                     const matchExacto = contactosCSV.find(c => c.nombreNorm === nombreClienteNorm);
 
                     if (matchExacto) {
-                        const ref = doc(db, "clientes", cliente.id);
+                        const ref = doc(db, COLECCION_CLIENTES, cliente.id);
                         batch.update(ref, { telefono: matchExacto.telefono });
                         exactosGuardados++;
                         opsEnBatch++;
@@ -2177,7 +2272,7 @@
 
     async function confirmarTelefonoSugerido(clienteId, telefono, filaId) {
         try {
-            await updateDoc(doc(db, "clientes", clienteId), { telefono: telefono });
+            await updateDoc(doc(db, COLECCION_CLIENTES, clienteId), { telefono: telefono });
             const fila = document.getElementById(filaId);
             if (fila) {
                 fila.classList.add("table-success");
@@ -2211,6 +2306,57 @@
     window.rechazarExcepcionIA = rechazarExcepcionIA;
     window.procesarCsvContactos = procesarCsvContactos;
     window.confirmarTelefonoSugerido = confirmarTelefonoSugerido;
+
+    // ===== Acceso interno por usuario (prueba) =====
+    const pantallaAcceso = document.getElementById("pantallaAcceso");
+    const errorAcceso = document.getElementById("errorAcceso");
+    function mostrarErrorAcceso(msg) {
+        errorAcceso.innerText = msg;
+        errorAcceso.classList.remove("d-none");
+    }
+    document.getElementById("selectorApp").addEventListener("change", (e) => {
+        const url = new URL(window.location.href);
+        url.searchParams.set("app", e.target.value);
+        url.searchParams.delete("modo");
+        url.searchParams.delete("folio");
+        window.location.href = url.toString();
+    });
+    document.getElementById("btnEntrar").addEventListener("click", async () => {
+        const usuario = document.getElementById("inputUsuario").value.trim().toLowerCase();
+        const contrasena = document.getElementById("inputContrasena").value;
+        errorAcceso.classList.add("d-none");
+        if (!usuario || !contrasena) { mostrarErrorAcceso("Escribe usuario y contraseña."); return; }
+        try {
+            await signInWithEmailAndPassword(auth, usuario + "@usuarios.laclavija.internal", contrasena);
+        } catch (e) {
+            mostrarErrorAcceso("Usuario o contraseña incorrectos.");
+        }
+    });
+    document.getElementById("inputContrasena").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") document.getElementById("btnEntrar").click();
+    });
+    document.getElementById("btnSalir").addEventListener("click", async () => { await signOut(auth); window.location.reload(); });
+    onAuthStateChanged(auth, (user) => {
+        const paramsCliente = new URLSearchParams(window.location.search);
+        if (paramsCliente.get("modo") === "cliente" && paramsCliente.get("token")) {
+            cargarEstadoCuentaPublico(paramsCliente.get("token"));
+            return;
+        }
+        if (!user || user.isAnonymous) {
+            pantallaAcceso.classList.remove("d-none");
+            return;
+        }
+        const usuario = (user.email || "").split("@")[0];
+        const permitidas = PERMISOS[usuario] || [];
+        if (!permitidas.includes(APP_ACTUAL)) {
+            mostrarErrorAcceso("Tu usuario no tiene acceso a esta aplicación. Elige otra en el selector.");
+            pantallaAcceso.classList.remove("d-none");
+            return;
+        }
+        document.getElementById("lblUsuarioActual").innerText = "Usuario: " + usuario;
+        pantallaAcceso.classList.add("d-none");
+        iniciarEscuchas();
+    });
 </script>
 
 </body>
