@@ -66,7 +66,7 @@
             .collapse { display: block !important; }
         }
 
-        html.es-cliente #vistaBusqueda { display: none !important; }
+        html.es-cliente #vistaBusqueda, html.es-cliente #pantallaAcceso, html.es-cliente #pantallaCambiarContrasena { display: none !important; }
         html.es-cliente .col-accion-pago { display: none !important; }
     </style>
 
@@ -750,11 +750,30 @@
         await setDoc(doc(db, COLECCION_ESTADOS_PUBLICOS, token), datosEstadoPublico(cliente));
         return `${window.location.origin}${window.location.pathname}?app=${APP_ACTUAL}&modo=cliente&token=${token}`;
     }
-    async function cargarEstadoCuentaPublico(token) {
-        const snap = await getDoc(doc(db, COLECCION_ESTADOS_PUBLICOS, token));
+    function mostrarEnlaceClienteVencido() {
         const panelCarga = document.getElementById("pantallaCargandoCliente");
+        document.getElementById("pantallaAcceso").classList.add("d-none");
+        if (panelCarga) {
+            panelCarga.classList.remove("d-none");
+            panelCarga.innerHTML = `<div class="card card-modulo p-4 mx-auto" style="max-width:460px;">
+                <img src="${APPS[APP_ACTUAL].logo}" alt="${APPS[APP_ACTUAL].titulo}" style="max-height:100px;object-fit:contain;">
+                <h4 class="fw-bold text-dark mt-3">Este enlace ya no está vigente</h4>
+                <p class="text-muted mb-2">Por seguridad, los enlaces anteriores de estado de cuenta fueron actualizados.</p>
+                <p class="mb-0">Por favor solicite su <strong>estado de cuenta actualizado</strong> por WhatsApp y con gusto se lo enviamos.</p>
+            </div>`;
+        }
+    }
+    async function cargarEstadoCuentaPublico(token) {
+        const panelCarga = document.getElementById("pantallaCargandoCliente");
+        let snap;
+        try {
+            snap = await getDoc(doc(db, COLECCION_ESTADOS_PUBLICOS, token));
+        } catch (e) {
+            mostrarEnlaceClienteVencido();
+            return;
+        }
         if (!snap.exists()) {
-            if (panelCarga) panelCarga.innerHTML = "<h4 class='fw-bold text-danger mt-3'>Enlace no válido o vencido.</h4>";
+            mostrarEnlaceClienteVencido();
             return;
         }
         clientesBD = [{ id: snap.id, ...snap.data() }];
@@ -2379,8 +2398,9 @@
     document.getElementById("btnSalir").addEventListener("click", async () => { await signOut(auth); window.location.reload(); });
     onAuthStateChanged(auth, (user) => {
         const paramsCliente = new URLSearchParams(window.location.search);
-        if (paramsCliente.get("modo") === "cliente" && paramsCliente.get("token")) {
-            cargarEstadoCuentaPublico(paramsCliente.get("token"));
+        if (paramsCliente.get("modo") === "cliente") {
+            if (paramsCliente.get("token")) cargarEstadoCuentaPublico(paramsCliente.get("token"));
+            else mostrarEnlaceClienteVencido();
             return;
         }
         if (!user || user.isAnonymous) {
