@@ -541,6 +541,11 @@
                     <button class="btn btn-success w-100 fw-bold" onclick="agregarPagoAClienteActual()">Registrar</button>
                 </div>
             </div>
+            <div class="row g-2 mt-1">
+                <div class="col-12 col-md-4">
+                    <button class="btn btn-warning w-100 fw-bold" onclick="abrirModalGastoVisita()">🚗 Registrar gasto de visita</button>
+                </div>
+            </div>
         </div>
 
         <div class="table-responsive">
@@ -609,6 +614,37 @@
             </div>
         </div>
     </div>
+</div>
+
+
+<!-- MODAL GASTO DE VISITA -->
+<div class="modal fade" id="modalGastoVisita" tabindex="-1" aria-hidden="true">
+ <div class="modal-dialog modal-dialog-centered"><div class="modal-content border-warning shadow">
+  <div class="modal-header bg-warning"><h5 class="modal-title fw-bold">🚗 Registrar gasto de visita</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+  <div class="modal-body">
+   <p class="small text-muted">Se registrará como cargo en el historial y estado de cuenta de este cliente.</p>
+   <label class="form-label small fw-bold">Tipo de visita</label>
+   <select id="gastoTipo" class="form-select mb-2" onchange="actualizarConceptoGasto()">
+     <option value="150">Gestión zona cercana · $150</option>
+     <option value="250" selected>Gestión foránea · $250</option>
+     <option value="350">Área jurídica · $350</option>
+   </select>
+   <label class="form-label small fw-bold">Fecha de visita</label>
+   <input type="date" id="gastoFecha" class="form-control mb-2" onchange="actualizarConceptoGasto()">
+   <label class="form-label small fw-bold">Resultado</label>
+   <select id="gastoResultado" class="form-select mb-2">
+     <option>Se dejó aviso de cobranza</option><option>Atendió y se comprometió a pagar</option>
+     <option>No atendió</option><option>Se negó a atender</option><option>Pagó en visita</option>
+   </select>
+   <label class="form-label small fw-bold">Quién realizó la visita</label>
+   <select id="gastoResponsable" class="form-select mb-2"><option>Rubén</option><option>Fernando</option><option>Valeria</option><option>Araceli</option><option>Saúl</option><option>David</option></select>
+   <label class="form-label small fw-bold">Nota (opcional)</label>
+   <input type="text" id="gastoNota" class="form-control mb-2" placeholder="Ejemplo: aviso entregado a familiar">
+   <div class="alert alert-light border small mb-0"><strong>Concepto:</strong> <span id="gastoConcepto"></span></div>
+  </div>
+  <div class="modal-footer bg-light"><button class="btn btn-secondary btn-sm fw-bold" data-bs-dismiss="modal">Cancelar</button>
+  <button class="btn btn-warning btn-sm fw-bold" onclick="registrarGastoVisita()">Registrar gasto</button></div>
+ </div></div>
 </div>
 
 <!-- Bootstrap 5 JavaScript Bundle -->
@@ -1863,9 +1899,11 @@
                 detalleAbonoHtml = `<span class="badge bg-primary fs-6">🏷️ Desc: -${formatearDinero(descuentoVal)}</span>`;
             }
 
-            let badgeMetodo = descuentoVal > 0 && abonoVal === 0
+            let badgeMetodo = pago.concepto
+                ? `<span class="badge bg-warning text-dark">🚗 ${pago.concepto}</span>`
+                : (descuentoVal > 0 && abonoVal === 0
                 ? `<span class="badge bg-info text-dark">Descuento</span>`
-                : `<span class="badge bg-secondary">${metodo}</span>`;
+                : `<span class="badge bg-secondary">${metodo}</span>`);
 
             let fila = `<tr>
                 <td><strong>${num}</strong></td>
@@ -2009,6 +2047,50 @@
             console.error("Error al registrar movimiento: ", error);
         }
     }
+
+    function actualizarConceptoGasto() {
+        const fecha = document.getElementById("gastoFecha").value;
+        let fechaTxt = "";
+        if (fecha) { const p = fecha.split("-"); fechaTxt = `${p[2]}/${p[1]}/${p[0]}`; }
+        document.getElementById("gastoConcepto").innerText = `Gasto de gestión de cobranza — visita domiciliaria ${fechaTxt}`;
+    }
+    function abrirModalGastoVisita() {
+        const h = new Date();
+        document.getElementById("gastoFecha").value = `${h.getFullYear()}-${String(h.getMonth()+1).padStart(2,'0')}-${String(h.getDate()).padStart(2,'0')}`;
+        actualizarConceptoGasto();
+        bootstrap.Modal.getOrCreateInstance(document.getElementById("modalGastoVisita")).show();
+    }
+    async function registrarGastoVisita() {
+        const cliente = clientesBD[clienteSeleccionadoIndex];
+        if (!cliente) { alert("Abre primero la ficha del cliente."); return; }
+        const monto = parseFloat(document.getElementById("gastoTipo").value) || 0;
+        const fecha = document.getElementById("gastoFecha").value;
+        if (!fecha || monto <= 0) { alert("Selecciona tipo y fecha de visita."); return; }
+        const p = fecha.split("-");
+        const concepto = `Gasto de gestión de cobranza — visita domiciliaria ${p[2]}/${p[1]}/${p[0]}`;
+        if (!confirm(`Registrar cargo de ${formatearDinero(monto)} al folio ${cliente.folio} (${cliente.nombre})?\n${concepto}`)) return;
+        const nuevoHistorial = [...(cliente.historialPagos || []), {
+            abono: 0, cargo: monto, descuento: 0,
+            metodoPago: "Gasto de visita",
+            concepto: concepto,
+            resultadoVisita: document.getElementById("gastoResultado").value,
+            responsableVisita: document.getElementById("gastoResponsable").value,
+            notaVisita: document.getElementById("gastoNota").value.trim(),
+            registradoPor: (auth.currentUser && auth.currentUser.email) ? auth.currentUser.email.split("@")[0] : "",
+            fecha: `${p[2]}/${p[1]}`
+        }];
+        try {
+            await updateDoc(doc(db, COLECCION_CLIENTES, cliente.id), { historialPagos: nuevoHistorial });
+            bootstrap.Modal.getOrCreateInstance(document.getElementById("modalGastoVisita")).hide();
+            alert(`Gasto de visita registrado: ${formatearDinero(monto)} al folio ${cliente.folio}.`);
+        } catch (error) {
+            console.error("Error al registrar gasto de visita:", error);
+            alert("No se pudo registrar el gasto de visita.");
+        }
+    }
+    window.abrirModalGastoVisita = abrirModalGastoVisita;
+    window.registrarGastoVisita = registrarGastoVisita;
+    window.actualizarConceptoGasto = actualizarConceptoGasto;
 
     function mostrarBuscador() {
         document.getElementById("vistaTarjeta").classList.add("d-none");
