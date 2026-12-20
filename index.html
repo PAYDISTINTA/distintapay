@@ -689,6 +689,18 @@
     const paramsApp = new URLSearchParams(window.location.search);
     const APP_ACTUAL = APPS[paramsApp.get("app")] ? paramsApp.get("app") : "distinta";
     const COLECCION_CLIENTES = APPS[APP_ACTUAL].coleccionClientes;
+    const COLECCION_HISTORIAL = "historial_creditos"; // Fase 1: archivo sin borrar (requiere regla Firestore al publicar)
+    async function archivarCredito(cliente, motivo) {
+        const copia = { ...cliente };
+        delete copia.id;
+        await addDoc(collection(db, COLECCION_HISTORIAL), {
+            ...copia,
+            creditoIdOriginal: cliente.id,
+            motivoArchivo: motivo,
+            fechaArchivo: new Date().toISOString(),
+            archivadoPor: (auth.currentUser && auth.currentUser.email) ? auth.currentUser.email.split("@")[0] : ""
+        });
+    }
     const COLECCION_COMPROBANTES = APPS[APP_ACTUAL].coleccionComprobantes;
     document.title = APPS[APP_ACTUAL].titulo + " - Panel de Control";
     const selectorAppEl = document.getElementById("selectorApp");
@@ -700,6 +712,7 @@
 
 
     let clientesBD = [];
+    let clientesTodosBD = []; // Fase 1: incluye archivadas, solo para contar ciclos de folio
     let excepcionesBD = [];
     let clientesFiltradosLiquidacion = [];
     let reporteDetalladoExportar = [];
@@ -829,8 +842,12 @@
     // Escuchar colección principal de clientes
     onSnapshot(collection(db, COLECCION_CLIENTES), (snapshot) => {
         clientesBD = [];
+        clientesTodosBD = [];
         snapshot.forEach((doc) => {
-            clientesBD.push({ id: doc.id, ...doc.data() });
+            const datosDoc = doc.data();
+            clientesTodosBD.push({ id: doc.id, ...datosDoc });
+            if (datosDoc.estadoCredito === "archivado" || datosDoc.reactivada === true) return;
+            clientesBD.push({ id: doc.id, ...datosDoc });
         });
 
         if (clienteSeleccionadoIndex !== null) {
@@ -1011,8 +1028,21 @@
         const cargoAtrasoInicial = parseFloat(document.getElementById("regCargoAtraso").value) || 0;
 
         try {
+            const universoFolios = clientesTodosBD.length > 0 ? clientesTodosBD : clientesBD;
+            const mismoFolio = universoFolios.filter(c => String(c.folio || "").trim().toLowerCase() === folio.toLowerCase());
+            if (mismoFolio.length > 0 && !confirm(`Ya existe una cuenta con el folio ${folio} (activa o archivada). Se creará como ciclo nuevo sin borrar la anterior. ¿Continuar?`)) return;
+            const ciclo = mismoFolio.length === 0 ? 1 : Math.max(...mismoFolio.map(c => {
+                const cicloGuardado = parseInt(c.ciclo, 10);
+                if (Number.isFinite(cicloGuardado) && cicloGuardado > 0) return cicloGuardado;
+                const coincidencia = String(c.folioCiclo || "").trim().match(/-(\d+)$/);
+                return coincidencia ? parseInt(coincidencia[1], 10) : 1;
+            })) + 1;
             await addDoc(collection(db, COLECCION_CLIENTES), {
                 folio,
+                folioCiclo: ciclo > 1 ? `${folio}-${ciclo}` : folio,
+                ciclo,
+                estadoCredito: "activo",
+                fechaAlta: new Date().toISOString(),
                 nombre,
                 telefono,
                 direccion,
@@ -1503,6 +1533,22 @@
         window.print();
     }
 
+    window.marcarReactivada = async function(idCliente) {
+        const cliente = clientesBD.find(c => c.id === idCliente);
+        if (!cliente) return;
+        if (!confirm(`¿Marcar reactivada la cuenta ${cliente.folio} de ${cliente.nombre}? Saldrá del módulo 4 y quedará archivada en historial.`)) return;
+        try {
+            await archivarCredito(cliente, "reactivada_modulo4");
+            await updateDoc(doc(db, COLECCION_CLIENTES, cliente.id), {
+                reactivada: true,
+                estadoCredito: "archivado",
+                fechaReactivacion: new Date().toISOString(),
+                reactivadaPor: (auth.currentUser && auth.currentUser.email) ? auth.currentUser.email.split("@")[0] : ""
+            });
+            alert("Cuenta marcada reactivada y archivada. Ya no aparecerá en el módulo 4.");
+        } catch (e) { console.error(e); alert("No se pudo archivar. Revisa permisos de historial_creditos."); }
+    };
+
     function generarRelacionMenores1500() {
         const cuerpoTabla = document.getElementById("cuerpoTablaMenores1500");
         const lblTotal = document.getElementById("lblTotalMenores1500");
@@ -1522,11 +1568,14 @@
                 nombre: cliente.nombre,
                 telefono: cliente.telefono || "",
                 articulo: cliente.articulo || "Sin especificar",
+                reactivada: cliente.reactivada === true,
+                estadoCredito: cliente.estadoCredito || "activo",
+                id: cliente.id,
                 saldo: saldoActual
             };
         });
 
-        clientesFiltradosLiquidacion = clientesConSaldo.filter(c => c.saldo <= 1500 && c.saldo >= 0);
+        clientesFiltradosLiquidacion = clientesConSaldo.filter(c => c.saldo <= 1500 && c.saldo >= 0 && !c.reactivada && c.estadoCredito !== "archivado");
         clientesFiltradosLiquidacion.sort((a, b) => b.saldo - a.saldo);
 
         if (lblTotal) lblTotal.innerText = clientesFiltradosLiquidacion.length;
@@ -1558,6 +1607,7 @@
             } else {
                 saldoHtml = `<span class="fw-bold text-danger fs-6">${formatearDinero(item.saldo)}</span>`;
             }
+            saldoHtml += ` <button class="btn btn-outline-secondary btn-sm fw-bold" onclick="event.stopPropagation(); marcarReactivada('${item.id}')">Marcar reactivada</button>`;
 
             let fila = `<tr class="fila-liquidacion" onclick="seleccionarCliente(${item.indexOriginal})" title="Clic para abrir tarjeta del cliente">
                 <td><span class="badge bg-dark fs-6">N° ${item.folio}</span></td>
@@ -1864,9 +1914,13 @@
 
     async function eliminarClienteActual() {
         const cliente = clientesBD[clienteSeleccionadoIndex];
-        if (confirm(`¿Borrar permanentemente la cuenta de ${cliente.nombre}?`)) {
+        if (confirm(`¿Archivar la cuenta de ${cliente.nombre}? Ya no se borra: queda en historial_creditos y sale de las listas activas.`)) {
             try {
-                await deleteDoc(doc(db, COLECCION_CLIENTES, cliente.id));
+                await archivarCredito(cliente, "liquidada_o_baja_manual");
+                await updateDoc(doc(db, COLECCION_CLIENTES, cliente.id), {
+                    estadoCredito: "archivado",
+                    fechaArchivo: new Date().toISOString()
+                });
                 clienteSeleccionadoIndex = null;
                 mostrarBuscador();
             } catch (error) {
