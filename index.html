@@ -875,21 +875,58 @@
             actualizadoEn: new Date().toISOString()
         };
     }
+    // Evita reescribir todos los estados públicos en cada snapshot:
+    // solo sincroniza los que cambiaron y nunca dos rondas en paralelo.
+    const hashesEstadosPublicos = new Map();
+    let sincronizacionEstadosEnCurso = false;
+    let sincronizacionEstadosPendiente = false;
     async function sincronizarEstadosPublicos() {
-        const conToken = clientesBD.filter(c => c.tokenEstadoCuenta);
-        await Promise.allSettled(conToken.map(c => setDoc(doc(db, COLECCION_ESTADOS_PUBLICOS, c.tokenEstadoCuenta), datosEstadoPublico(c))));
+        if (sincronizacionEstadosEnCurso) { sincronizacionEstadosPendiente = true; return; }
+        sincronizacionEstadosEnCurso = true;
+        try {
+            const conToken = clientesBD.filter(c => c.tokenEstadoCuenta);
+            const pendientes = [];
+            for (const c of conToken) {
+                const datos = datosEstadoPublico(c);
+                const hash = JSON.stringify({ ...datos, actualizadoEn: "" });
+                if (hashesEstadosPublicos.get(c.tokenEstadoCuenta) !== hash) pendientes.push({ c, datos, hash });
+            }
+            for (let i = 0; i < pendientes.length; i += 10) {
+                const lote = pendientes.slice(i, i + 10);
+                const resultados = await Promise.allSettled(lote.map(x => setDoc(doc(db, COLECCION_ESTADOS_PUBLICOS, x.c.tokenEstadoCuenta), x.datos)));
+                resultados.forEach((r, j) => { if (r.status === "fulfilled") hashesEstadosPublicos.set(lote[j].c.tokenEstadoCuenta, lote[j].hash); });
+            }
+        } catch (e) { console.warn("Sincronización de estados públicos:", e); }
+        finally {
+            sincronizacionEstadosEnCurso = false;
+            if (sincronizacionEstadosPendiente) { sincronizacionEstadosPendiente = false; sincronizarEstadosPublicos(); }
+        }
+    }
+    function urlEstadoCuenta(token) {
+        return `${window.location.origin}${window.location.pathname}?app=${APP_ACTUAL}&modo=cliente&token=${encodeURIComponent(token)}`;
     }
     async function obtenerUrlEstadoCuenta(cliente) {
         let token = cliente.tokenEstadoCuenta;
-        if (!token) {
-            const bytes = new Uint8Array(32);
-            crypto.getRandomValues(bytes);
-            token = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
-            await updateDoc(doc(db, COLECCION_CLIENTES, cliente.id), { tokenEstadoCuenta: token });
-            cliente.tokenEstadoCuenta = token;
+        if (token) {
+            // Ya tiene enlace vigente: WhatsApp abre de inmediato con la URL
+            // y el estado público se actualiza en segundo plano, sin bloquear.
+            const datos = datosEstadoPublico(cliente);
+            const hash = JSON.stringify({ ...datos, actualizadoEn: "" });
+            setDoc(doc(db, COLECCION_ESTADOS_PUBLICOS, token), datos)
+                .then(() => hashesEstadosPublicos.set(token, hash))
+                .catch(e => console.warn("No se pudo actualizar el estado público en segundo plano:", e));
+            return urlEstadoCuenta(token);
         }
-        await setDoc(doc(db, COLECCION_ESTADOS_PUBLICOS, token), datosEstadoPublico(cliente));
-        return `${window.location.origin}${window.location.pathname}?app=${APP_ACTUAL}&modo=cliente&token=${token}`;
+        // Sin token sí hay que crear el enlace antes de compartirlo.
+        const bytes = new Uint8Array(32);
+        crypto.getRandomValues(bytes);
+        token = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+        cliente.tokenEstadoCuenta = token;
+        await updateDoc(doc(db, COLECCION_CLIENTES, cliente.id), { tokenEstadoCuenta: token });
+        const datos = datosEstadoPublico(cliente);
+        await setDoc(doc(db, COLECCION_ESTADOS_PUBLICOS, token), datos);
+        hashesEstadosPublicos.set(token, JSON.stringify({ ...datos, actualizadoEn: "" }));
+        return urlEstadoCuenta(token);
     }
     function mostrarEnlaceClienteVencido() {
         const panelCarga = document.getElementById("pantallaCargandoCliente");
@@ -2331,7 +2368,7 @@
         }
 
         try {
-            const url = await conTimeout(obtenerUrlEstadoCuenta(cliente), 8000, "La sincronización tardó más de 8 segundos");
+            const url = await conTimeout(obtenerUrlEstadoCuenta(cliente), 4000, "La creación del enlace tardó más de 4 segundos");
             const mensaje = `Hola *${cliente.nombre}*, te compartimos tu estado de cuenta en DISTINTA.COM.\n\n` +
                             `🔹 *Crédito N°:* ${cliente.folio}\n` +
                             `🔹 *Concepto:* ${cliente.articulo}\n` +
