@@ -58,6 +58,20 @@
         .barra-progreso-lg { height: 24px; border-radius: 12px; font-weight: bold; font-size: 0.9rem; }
         .fila-liquidacion { cursor: pointer; transition: background-color 0.2s; }
         .fila-liquidacion:hover { background-color: #f1f7ff; }
+        /* Módulo 4: acciones en una sola línea */
+        .tabla-liquidacion { table-layout: fixed; }
+        .tabla-liquidacion td, .tabla-liquidacion th { padding: .45rem .5rem; }
+        .acciones-liquidacion { display:flex; justify-content:center; align-items:center; gap:.25rem; flex-wrap:nowrap; white-space:nowrap; }
+        .acciones-liquidacion .badge { font-size:.72rem !important; line-height:1.1; padding:.28rem .4rem; white-space:nowrap; }
+        .acciones-liquidacion .btn { font-size:.72rem; line-height:1.1; padding:.22rem .4rem; white-space:nowrap; }
+        .acciones-liquidacion .saldo-liq { font-size:.85rem; white-space:nowrap; }
+        .acciones-liquidacion .btn-renovacion { background:linear-gradient(180deg,#e8c15a,#c9971c); border:1px solid #a97c0f; color:#2b2100; }
+        .acciones-liquidacion .btn-renovacion:hover,.acciones-liquidacion .btn-renovacion:focus { background:linear-gradient(180deg,#f2cf73,#d6a625); border-color:#8f680c; color:#2b2100; }
+        .acciones-liquidacion .btn-cta-reactivada { background:linear-gradient(180deg,#1f5fa8,#174a86); border:1px solid #123a69; color:#fff; }
+        .acciones-liquidacion .btn-cta-reactivada:hover,.acciones-liquidacion .btn-cta-reactivada:focus { background:linear-gradient(180deg,#2a6dbd,#1c5496); border-color:#123a69; color:#fff; }
+        .col-folio-liq .badge { font-size:.85rem !important; white-space:nowrap; }
+        .tabla-liquidacion td:nth-child(2) { font-size:1rem; line-height:1.25; overflow-wrap:break-word; }
+        .tabla-liquidacion td:nth-child(3) small { font-size:.92rem; line-height:1.25; overflow-wrap:break-word; }
 
         @media print {
             body { background-color: #ffffff !important; }
@@ -169,6 +183,11 @@
             <li class="nav-item flex-fill text-center" role="presentation">
                 <button class="nav-link w-100" id="tab-excepciones-btn" data-bs-toggle="pill" data-bs-target="#modulo-excepciones" type="button" role="tab">
                     ⚠️ 5. Revisión IA <span class="badge bg-danger ms-1 d-none" id="badgePendientesIA">0</span>
+                </button>
+            </li>
+            <li class="nav-item flex-fill text-center" role="presentation">
+                <button class="nav-link w-100" id="tab-masiva-btn" data-bs-toggle="pill" data-bs-target="#modulo-masiva" type="button" role="tab">
+                    ⭐ 6. Evaluación masiva
                 </button>
             </li>
         </ul>
@@ -448,13 +467,13 @@
                     </div>
 
                     <div class="table-responsive">
-                        <table class="table table-bordered table-striped align-middle mb-0 text-center">
+                        <table class="table table-bordered table-striped align-middle mb-0 text-center tabla-liquidacion">
                             <thead class="table-primary text-dark">
                                 <tr>
-                                    <th style="width: 15%;">N° CLIENTE / FOLIO</th>
+                                    <th style="width: 8%;">N° FOLIO</th>
                                     <th style="width: 30%;" class="text-start">NOMBRE COMPLETO</th>
-                                    <th style="width: 27%;" class="text-start">ARTÍCULO / CONCEPTO</th>
-                                    <th style="width: 28%;">SALDO / ACCIÓN</th>
+                                    <th style="width: 30%;" class="text-start">ARTÍCULO / CONCEPTO</th>
+                                    <th style="width: 32%;">SALDO / ACCIÓN</th>
                                 </tr>
                             </thead>
                             <tbody id="cuerpoTablaMenores1500"></tbody>
@@ -475,6 +494,53 @@
                             No hay comprobantes pendientes de revisión manual en este momento. Todos los pagos válidos se procesan automáticamente.
                         </div>
                     </div>
+                </div>
+            </div>
+
+
+            <!-- MÓDULO 6: EVALUACIÓN MASIVA (solo lectura) -->
+            <div class="tab-pane fade" id="modulo-masiva" role="tabpanel">
+                <div class="card card-modulo p-4 border-start border-warning border-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 border-bottom pb-3">
+                        <div>
+                            <h4 class="fw-bold text-dark mb-0">⭐ Evaluación masiva de crédito</h4>
+                            <small class="text-muted">Un botón barre todas las cuentas activas, agrupa por cliente y clasifica la mejor acción para contactar. Solo lectura: no guarda ni envía nada.</small>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 no-print flex-wrap">
+                            <button id="btnEvaluacionMasiva" class="btn btn-warning fw-bold shadow-sm" onclick="ejecutarEvaluacionMasiva()">⭐ Ejecutar barrido</button>
+                            <button class="btn btn-outline-success btn-sm fw-bold shadow-sm" onclick="exportarMasivaCSV()">📥 Exportar CSV</button>
+                        </div>
+                    </div>
+                    <div id="resumenMasiva" class="mb-2"></div>
+                    <div class="row g-2 mb-2 no-print">
+                        <div class="col-md-4"><select id="filtroMasiva" class="form-select" onchange="renderEvaluacionMasiva()">
+                            <option value="todas">Todas las decisiones</option>
+                            <option value="incremento">✅ Incremento préstamo</option>
+                            <option value="liquidar_renovar">✅ Liquidar y renovar (sin incremento)</option>
+                            <option value="renovar">✅ Renovar / reactivar</option>
+                            <option value="segundo">✅ Segundo crédito</option>
+                            <option value="esperar">⏳ Esperar</option>
+                            <option value="atraso">⚠️ Atraso vigente</option>
+                        </select></div>
+                        <div class="col-md-4"><input id="buscarMasiva" class="form-control" placeholder="Buscar folio, nombre o teléfono…" oninput="renderEvaluacionMasiva()"></div>
+                        <div class="col-md-4"><select id="ordenMasiva" class="form-select" onchange="renderEvaluacionMasiva()">
+                            <option value="accion">Orden: mejor acción primero</option>
+                            <option value="score">Orden: calificación mayor</option>
+                            <option value="falta">Orden: cuánto falta menor</option>
+                            <option value="exposicion">Orden: exposición mayor</option>
+                            <option value="folio">Orden: folio</option>
+                        </select></div>
+                    </div>
+                    <p id="estadoMasiva" class="small text-muted">Aprieta «Ejecutar barrido» para evaluar todas las cuentas.</p>
+                    <div class="table-responsive" style="max-height:640px;overflow:auto">
+                        <table class="table table-bordered table-striped align-middle mb-0 text-center">
+                            <thead class="table-warning text-dark" style="position:sticky;top:0">
+                                <tr><th>FOLIO(S)</th><th class="text-start">CLIENTE</th><th>DECISIÓN / ACCIÓN</th><th>CALIF.</th><th>EXPOSICIÓN</th><th>CUÁNTO FALTA</th><th>CONTACTO</th></tr>
+                            </thead>
+                            <tbody id="cuerpoTablaMasiva"></tbody>
+                        </table>
+                    </div>
+                    <p class="text-muted small mt-2">Políticas: segundo crédito &gt;70% pagado · renovar saldo ≤20% · incremento efectivo saldo ≤20% y muy puntual · renovar liquidando sin incremento &gt;70% · artículo alto costo con revisión previa al capturar precio/plazo en la evaluación individual. La peor cuenta manda. Decisión final: Rubén/equipo.</p>
                 </div>
             </div>
 
@@ -543,7 +609,7 @@
             </div>
             <div class="row g-2 mt-1">
                 <div class="col-12 col-md-4">
-                    <button class="btn btn-warning w-100 fw-bold" onclick="abrirModalGastoVisita()">🚗 Registrar gasto de visita</button>
+                    <button class="btn btn-warning w-100 fw-bold" onclick="abrirModalGastoVisita()">🚗 Registrar gasto de visita</button></div><div class="col-12 col-md-4"><button class="btn btn-primary w-100 fw-bold" onclick="abrirEvaluacionCredito()">⭐ Evaluar crédito</button>
                 </div>
             </div>
         </div>
@@ -602,9 +668,9 @@
                         </select>
                     </div>
                     <div class="col-12">
-                        <label class="form-label small fw-bold text-danger">📅 Fecha (DD/MM)</label>
-                        <input type="text" id="editPagoFecha" class="form-control border-danger fw-bold" placeholder="Ej: 21/11" maxlength="5">
-                        <small class="text-muted">Formato día/mes a 2 dígitos (ejemplo: <strong>21/11</strong> o <strong>28/11</strong>).</small>
+                        <label class="form-label small fw-bold text-danger">📅 Fecha (DD/MM/AAAA)</label>
+                        <input type="text" id="editPagoFecha" class="form-control border-danger fw-bold" placeholder="Ej: 21/11/2026" maxlength="10">
+                        <small class="text-muted">Formato día/mes/año (ejemplo: <strong>21/11/2026</strong>). Si escribes solo DD/MM se completa el año.</small>
                     </div>
                 </div>
             </div>
@@ -654,7 +720,7 @@
 <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-app.js";
     import { 
-        getFirestore, collection, addDoc, onSnapshot, doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch 
+        getFirestore, collection, addDoc, onSnapshot, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch 
     } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-firestore.js";
     import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, EmailAuthProvider, reauthenticateWithCredential, updatePassword } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-auth.js";
 
@@ -689,6 +755,18 @@
     const paramsApp = new URLSearchParams(window.location.search);
     const APP_ACTUAL = APPS[paramsApp.get("app")] ? paramsApp.get("app") : "distinta";
     const COLECCION_CLIENTES = APPS[APP_ACTUAL].coleccionClientes;
+    const COLECCION_HISTORIAL = "historial_creditos"; // Fase 1: archivo sin borrar (requiere regla Firestore al publicar)
+    async function archivarCredito(cliente, motivo) {
+        const copia = { ...cliente };
+        delete copia.id;
+        await addDoc(collection(db, COLECCION_HISTORIAL), {
+            ...copia,
+            creditoIdOriginal: cliente.id,
+            motivoArchivo: motivo,
+            fechaArchivo: new Date().toISOString(),
+            archivadoPor: (auth.currentUser && auth.currentUser.email) ? auth.currentUser.email.split("@")[0] : ""
+        });
+    }
     const COLECCION_COMPROBANTES = APPS[APP_ACTUAL].coleccionComprobantes;
     document.title = APPS[APP_ACTUAL].titulo + " - Panel de Control";
     const selectorAppEl = document.getElementById("selectorApp");
@@ -700,6 +778,7 @@
 
 
     let clientesBD = [];
+    let clientesTodosBD = []; // Fase 1: incluye archivadas, solo para contar ciclos de folio
     let excepcionesBD = [];
     let clientesFiltradosLiquidacion = [];
     let reporteDetalladoExportar = [];
@@ -726,11 +805,36 @@
         return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(cantidad);
     }
 
-    function parsearFechaTexto(fechaTexto) {
-        const partes = fechaTexto.split("/");
-        const dia = parseInt(partes[0], 10);
-        const mes = parseInt(partes[1], 10) - 1;
-        return new Date(2026, mes, dia);
+    // Fechas de abono: nuevas DD/MM/AAAA; histórico DD/MM (sin año) y
+    // DD/MM/AA se siguen leyendo. Sin año se infiere la ocurrencia más
+    // reciente (tolera hasta 7 días a futuro por el ciclo vie–jue en curso).
+    function parsearFechaTexto(fechaTexto, referencia) {
+        if (!fechaTexto) return null;
+        const txt = String(fechaTexto).trim();
+        let dia, mes, anio;
+        let m = txt.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+        if (m) { dia = +m[1]; mes = +m[2]; anio = m[3] ? (m[3].length === 2 ? 2000 + (+m[3]) : +m[3]) : null; }
+        else if ((m = txt.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) { anio = +m[1]; mes = +m[2]; dia = +m[3]; }
+        else return null;
+        const ref = referencia ? new Date(referencia) : new Date();
+        if (!anio) {
+            anio = ref.getFullYear();
+            const cand = new Date(anio, mes - 1, dia, 12);
+            const limite = new Date(ref); limite.setDate(limite.getDate() + 7);
+            if (cand > limite) anio -= 1;
+        }
+        const f = new Date(anio, mes - 1, dia, 12);
+        return (f.getFullYear() === anio && f.getMonth() === mes - 1 && f.getDate() === dia) ? f : null;
+    }
+    function fechaTextoCompleta(fecha) {
+        const f = (fecha instanceof Date) ? fecha : parsearFechaTexto(fecha);
+        if (!f) return String(fecha || "");
+        return `${String(f.getDate()).padStart(2, '0')}/${String(f.getMonth() + 1).padStart(2, '0')}/${f.getFullYear()}`;
+    }
+    // Normaliza para GUARDAR: DD/MM o DD/MM/AA -> DD/MM/AAAA; completa se respeta.
+    function normalizarFechaGuardada(fechaTexto) {
+        const f = parsearFechaTexto(fechaTexto);
+        return f ? fechaTextoCompleta(f) : String(fechaTexto || "");
     }
 
     function obtenerRangoCiclo(offsetSemanas = 0) {
@@ -829,8 +933,12 @@
     // Escuchar colección principal de clientes
     onSnapshot(collection(db, COLECCION_CLIENTES), (snapshot) => {
         clientesBD = [];
+        clientesTodosBD = [];
         snapshot.forEach((doc) => {
-            clientesBD.push({ id: doc.id, ...doc.data() });
+            const datosDoc = doc.data();
+            clientesTodosBD.push({ id: doc.id, ...datosDoc });
+            if (datosDoc.estadoCredito === "archivado" || datosDoc.reactivada === true) return;
+            clientesBD.push({ id: doc.id, ...datosDoc });
         });
 
         if (clienteSeleccionadoIndex !== null) {
@@ -948,7 +1056,7 @@
 
         const cliente = clientesBD[clienteIndex];
         const h = new Date();
-        const fechaTxt = item.fecha || `${String(h.getDate()).padStart(2, '0')}/${String(h.getMonth() + 1).padStart(2, '0')}`;
+        const fechaTxt = item.fecha ? normalizarFechaGuardada(item.fecha) : fechaTextoCompleta(h);
 
         const nuevoPago = {
             abono: montoAplicar,
@@ -1011,8 +1119,21 @@
         const cargoAtrasoInicial = parseFloat(document.getElementById("regCargoAtraso").value) || 0;
 
         try {
+            const universoFolios = clientesTodosBD.length > 0 ? clientesTodosBD : clientesBD;
+            const mismoFolio = universoFolios.filter(c => String(c.folio || "").trim().toLowerCase() === folio.toLowerCase());
+            if (mismoFolio.length > 0 && !confirm(`Ya existe una cuenta con el folio ${folio} (activa o archivada). Se creará como ciclo nuevo sin borrar la anterior. ¿Continuar?`)) return;
+            const ciclo = mismoFolio.length === 0 ? 1 : Math.max(...mismoFolio.map(c => {
+                const cicloGuardado = parseInt(c.ciclo, 10);
+                if (Number.isFinite(cicloGuardado) && cicloGuardado > 0) return cicloGuardado;
+                const coincidencia = String(c.folioCiclo || "").trim().match(/-(\d+)$/);
+                return coincidencia ? parseInt(coincidencia[1], 10) : 1;
+            })) + 1;
             await addDoc(collection(db, COLECCION_CLIENTES), {
                 folio,
+                folioCiclo: ciclo > 1 ? `${folio}-${ciclo}` : folio,
+                ciclo,
+                estadoCredito: "activo",
+                fechaAlta: new Date().toISOString(),
                 nombre,
                 telefono,
                 direccion,
@@ -1121,7 +1242,7 @@
                 fCalendario.setDate(fCalendario.getDate() + diasSumar);
                 let d = String(fCalendario.getDate()).padStart(2, '0');
                 let m = String(fCalendario.getMonth() + 1).padStart(2, '0');
-                fechaExacta = `${d}/${m}`;
+                fechaExacta = `${d}/${m}/${fCalendario.getFullYear()}`;
             }
 
             let itemCliente = {
@@ -1447,7 +1568,7 @@
             styles: { fontSize: 8, cellPadding: 2, halign: 'center' },
             headStyles: { fillColor: [0, 86, 179], textColor: 255, fontStyle: 'bold' },
             columnStyles: {
-                fecha: { cellWidth: 18 },
+                fecha: { cellWidth: 24 },
                 folio: { cellWidth: 16 },
                 nombre: { halign: 'left', cellWidth: 50 },
                 articulo: { halign: 'left', cellWidth: 48 },
@@ -1503,6 +1624,22 @@
         window.print();
     }
 
+    window.marcarReactivada = async function(idCliente) {
+        const cliente = clientesBD.find(c => c.id === idCliente);
+        if (!cliente) return;
+        if (!confirm(`¿Marcar reactivada la cuenta ${cliente.folio} de ${cliente.nombre}? Saldrá del módulo 4 y quedará archivada en historial.`)) return;
+        try {
+            await archivarCredito(cliente, "reactivada_modulo4");
+            await updateDoc(doc(db, COLECCION_CLIENTES, cliente.id), {
+                reactivada: true,
+                estadoCredito: "archivado",
+                fechaReactivacion: new Date().toISOString(),
+                reactivadaPor: (auth.currentUser && auth.currentUser.email) ? auth.currentUser.email.split("@")[0] : ""
+            });
+            alert("Cuenta marcada reactivada y archivada. Ya no aparecerá en el módulo 4.");
+        } catch (e) { console.error(e); alert("No se pudo archivar. Revisa permisos de historial_creditos."); }
+    };
+
     function generarRelacionMenores1500() {
         const cuerpoTabla = document.getElementById("cuerpoTablaMenores1500");
         const lblTotal = document.getElementById("lblTotalMenores1500");
@@ -1522,11 +1659,14 @@
                 nombre: cliente.nombre,
                 telefono: cliente.telefono || "",
                 articulo: cliente.articulo || "Sin especificar",
+                reactivada: cliente.reactivada === true,
+                estadoCredito: cliente.estadoCredito || "activo",
+                id: cliente.id,
                 saldo: saldoActual
             };
         });
 
-        clientesFiltradosLiquidacion = clientesConSaldo.filter(c => c.saldo <= 1500 && c.saldo >= 0);
+        clientesFiltradosLiquidacion = clientesConSaldo.filter(c => c.saldo <= 1500 && c.saldo >= 0 && !c.reactivada && c.estadoCredito !== "archivado");
         clientesFiltradosLiquidacion.sort((a, b) => b.saldo - a.saldo);
 
         if (lblTotal) lblTotal.innerText = clientesFiltradosLiquidacion.length;
@@ -1549,18 +1689,22 @@
                 const urlRenovacion = `https://api.whatsapp.com/send?${paramTel}text=${encodeURIComponent(msgRenovacion)}`;
 
                 saldoHtml = `
-                    <div class="d-flex justify-content-center align-items-center gap-2 flex-wrap">
-                        <span class="badge bg-success fs-6">LIQUIDADO ($0.00)</span>
-                        <a href="${urlRenovacion}" target="_blank" onclick="event.stopPropagation()" class="btn btn-outline-success btn-sm fw-bold shadow-sm">
-                            🎉 Invitar Renovación
-                        </a>
-                    </div>`;
+                    <div class="acciones-liquidacion">
+                        <span class="badge bg-success">LIQUIDADO</span>
+                        <a href="${urlRenovacion}" target="_blank" onclick="event.stopPropagation()" class="btn btn-renovacion btn-sm fw-bold shadow-sm">
+                            🎉 Renovación
+                        </a>`;
             } else {
-                saldoHtml = `<span class="fw-bold text-danger fs-6">${formatearDinero(item.saldo)}</span>`;
+                saldoHtml = `<div class="acciones-liquidacion"><span class="fw-bold text-danger saldo-liq">${formatearDinero(item.saldo)}</span>`;
             }
+            // Cta reactivada solo en cuentas liquidadas ($0): la reactivación aplica cuando la cuenta en cero se vuelve a utilizar.
+            if (item.saldo === 0) {
+                saldoHtml += `<button class="btn btn-cta-reactivada btn-sm fw-bold shadow-sm" onclick="event.stopPropagation(); marcarReactivada('${item.id}')">Cta reactivada</button>`;
+            }
+            saldoHtml += `</div>`;
 
             let fila = `<tr class="fila-liquidacion" onclick="seleccionarCliente(${item.indexOriginal})" title="Clic para abrir tarjeta del cliente">
-                <td><span class="badge bg-dark fs-6">N° ${item.folio}</span></td>
+                <td class="col-folio-liq"><span class="badge bg-dark">N° ${item.folio}</span></td>
                 <td class="text-start"><strong>${item.nombre}</strong></td>
                 <td class="text-start text-secondary"><small>${item.articulo}</small></td>
                 <td>${saldoHtml}</td>
@@ -1864,9 +2008,13 @@
 
     async function eliminarClienteActual() {
         const cliente = clientesBD[clienteSeleccionadoIndex];
-        if (confirm(`¿Borrar permanentemente la cuenta de ${cliente.nombre}?`)) {
+        if (confirm(`¿Archivar la cuenta de ${cliente.nombre}? Ya no se borra: queda en historial_creditos y sale de las listas activas.`)) {
             try {
-                await deleteDoc(doc(db, COLECCION_CLIENTES, cliente.id));
+                await archivarCredito(cliente, "liquidada_o_baja_manual");
+                await updateDoc(doc(db, COLECCION_CLIENTES, cliente.id), {
+                    estadoCredito: "archivado",
+                    fechaArchivo: new Date().toISOString()
+                });
                 clienteSeleccionadoIndex = null;
                 mostrarBuscador();
             } catch (error) {
@@ -1951,12 +2099,13 @@
         const nuevoCargo = parseFloat(document.getElementById("editPagoCargo").value) || 0;
         const nuevoDescuento = parseFloat(document.getElementById("editPagoDescuento").value) || 0;
         const nuevoMetodo = document.getElementById("editPagoMetodo").value;
-        const nuevaFecha = document.getElementById("editPagoFecha").value.trim();
-
-        if (!/^\d{2}\/\d{2}$/.test(nuevaFecha)) {
-            alert("Ingresa una fecha válida en formato DD/MM (por ejemplo: 21/11).");
+        const fechaEditada = document.getElementById("editPagoFecha").value.trim();
+        const fechaOriginal = (cliente.historialPagos[indexPago].fecha || "").trim();
+        if (!/^\d{2}\/\d{2}(\/\d{4})?$/.test(fechaEditada) || !parsearFechaTexto(fechaEditada)) {
+            alert("Ingresa una fecha válida en formato DD/MM/AAAA (por ejemplo: 21/11/2026).");
             return;
         }
+        const nuevaFecha = (fechaEditada === fechaOriginal) ? fechaOriginal : normalizarFechaGuardada(fechaEditada);
 
         const historialActualizado = [...cliente.historialPagos];
         const registroActualizado = {
@@ -2020,10 +2169,9 @@
         let fechaTxt = "";
         if (inputFecha.value) {
             const p = inputFecha.value.split("-");
-            fechaTxt = `${p[2]}/${p[1]}`;
+            fechaTxt = `${p[2]}/${p[1]}/${p[0]}`;
         } else {
-            const h = new Date();
-            fechaTxt = `${String(h.getDate()).padStart(2, '0')}/${String(h.getMonth() + 1).padStart(2, '0')}`;
+            fechaTxt = fechaTextoCompleta(new Date());
         }
 
         const metodoFinal = (montoAbono === 0 && montoDescuento > 0) ? "Descuento" : metodoPago;
@@ -2077,7 +2225,7 @@
             responsableVisita: document.getElementById("gastoResponsable").value,
             notaVisita: document.getElementById("gastoNota").value.trim(),
             registradoPor: (auth.currentUser && auth.currentUser.email) ? auth.currentUser.email.split("@")[0] : "",
-            fecha: `${p[2]}/${p[1]}`
+            fecha: `${p[2]}/${p[1]}/${p[0]}`
         }];
         try {
             await updateDoc(doc(db, COLECCION_CLIENTES, cliente.id), { historialPagos: nuevoHistorial });
@@ -2500,7 +2648,648 @@
         pantallaAcceso.classList.add("d-none");
         iniciarEscuchas();
     });
+
+
+// Fase 2 DistintaPay — Evaluación de crédito (solo lectura, sin guardar ni enviar)
+const DIAS = {domingo:0,lunes:1,martes:2,"miércoles":3,miercoles:3,jueves:4,viernes:5,"sábado":6,sabado:6};
+const DIAS_NOMBRE=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
+const DIAS_CORTO=["dom","lun","mar","mié","jue","vie","sáb"];
+// Ventanas de margen por día de pago (Rubén, 2026-12-20), por cierre de semana:
+// viernes -> vie/sáb/dom; sábado -> sáb/dom/lun; domingo -> dom/lun; lunes -> lun/mar;
+// martes -> mar/mié; miércoles -> solo mié; jueves -> solo jue.
+const MARGEN_POR_DIA={0:1,1:1,2:1,3:0,4:0,5:2,6:2}; // días extra tras el día programado
+function margenDias(dia){ return MARGEN_POR_DIA[dia]??0; }
+function dentroDeMargen(fecha,dia){ return ((fecha.getDay()-dia)%7+7)%7<=margenDias(dia); }
+function textoDiaPago(dia){ if(dia===undefined) return "Día de pago: sin asignar";
+  const m=margenDias(dia);
+  return m===0?`Día de pago: ${DIAS_NOMBRE[dia]} (margen solo ${DIAS_CORTO[dia]})`
+    :`Día de pago: ${DIAS_NOMBRE[dia]} (margen ${DIAS_CORTO[dia]}–${DIAS_CORTO[(dia+m)%7]})`; }
+const num = v => parseFloat(v) || 0;
+const norm = s => String(s||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+// Fechas reales de la app: abonos "DD/MM" sin año (captura y edición), a veces
+// "DD/MM/AA" o "DD/MM/AAAA"; fechaAlta ISO. Todo a mediodía local, sin
+// desplazamiento por zona horaria: en ISO se toma la fecha literal.
+function fechaLocal(y,m,d){ const dt=new Date(y,m-1,d,12,0,0,0);
+  return (dt.getFullYear()===y&&dt.getMonth()===m-1&&dt.getDate()===d)?dt:null; }
+function parseFecha(f, referencia){
+  if(!f) return null;
+  if(f instanceof Date) return isNaN(f)?null:fechaLocal(f.getFullYear(),f.getMonth()+1,f.getDate());
+  if(typeof f==="object"){ // Firestore Timestamp
+    if(typeof f.toDate==="function") return parseFecha(f.toDate(),referencia);
+    const seg=f.seconds??f._seconds;
+    if(seg!==undefined){ const dt=new Date(seg*1000); return fechaLocal(dt.getFullYear(),dt.getMonth()+1,dt.getDate()); }
+    return null; }
+  if(typeof f==="number"){ const dt=new Date(f); return isNaN(dt)?null:fechaLocal(dt.getFullYear(),dt.getMonth()+1,dt.getDate()); }
+  const s=String(f).trim(); let m;
+  if(m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)) return fechaLocal(+m[1],+m[2],+m[3]);
+  if(m=s.match(/^(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?/)){
+    const d=+m[1], mes=+m[2];
+    if(m[3]){ let y=+m[3]; if(y<100) y+=2000; return fechaLocal(y,mes,d); }
+    // DD/MM sin año: ocurrencia más reciente no posterior a la referencia
+    const ref=referencia instanceof Date&&!isNaN(referencia)?referencia:new Date();
+    let dt=fechaLocal(ref.getFullYear(),mes,d);
+    if(dt&&dt>ref) dt=fechaLocal(ref.getFullYear()-1,mes,d);
+    return dt; }
+  const dt=new Date(s); return isNaN(dt)?null:fechaLocal(dt.getFullYear(),dt.getMonth()+1,dt.getDate());
+}
+// Historial en orden cronológico: inferir el año de "DD/MM" caminando hacia
+// atrás desde hoy, para cruces de año (ej. dic -> ene) sin fechar pagos a futuro.
+function parseFechasPagos(pagos, hoy){
+  const fechas=new Array(pagos.length).fill(null);
+  let limite=hoy instanceof Date&&!isNaN(hoy)?new Date(hoy):new Date();
+  for(let i=pagos.length-1;i>=0;i--){
+    const f=parseFecha(pagos[i]&&pagos[i].fecha, limite);
+    fechas[i]=f;
+    if(f&&f<limite) limite=f;
+  }
+  return fechas.filter(Boolean).sort((a,b)=>a-b);
+}
+function esEfectivo(c){ return /prestamo|efectivo/.test(norm(c.categoria)) || /prestamo/.test(norm(c.articulo)); }
+function metricas(c, hoy){
+  const pagos=(c.historialPagos||[]).filter(p=>num(p.abono)>0);
+  const pagado=pagos.reduce((s,p)=>s+num(p.abono),0);
+  const cargosHistorial=(c.historialPagos||[]).reduce((s,p)=>s+Math.max(0,num(p.cargo)),0); // solo cargos reales aplicados
+  const cargoAtrasoInicial=num(c.cargoAtrasoInicial); // informativo: el estado de cuenta NO lo suma al saldo
+  const cargos=cargosHistorial; // cargoAtrasoInicial es solo informativo configurado: no aplicado, no penaliza ni se muestra como registrado
+  const descuentos=(c.historialPagos||[]).reduce((s,p)=>s+num(p.descuento),0);
+  const precio=num(c.precio);
+  // Saldo EXACTO del estado de cuenta: precio + cargos del historial - abonos - descuentos
+  const saldo=precio+cargosHistorial-pagado-descuentos;
+  const fechas=parseFechasPagos(pagos,hoy);
+  const primer=fechas[0]||parseFecha(c.fechaAlta,hoy), ultimo=fechas[fechas.length-1]||null;
+  const semanas=primer?Math.max(0,Math.floor((hoy-primer)/(7*864e5))+1):0;
+  const dia=DIAS[norm(c.diaCobro)];
+  const periodoDias=c.periodo&&/quincen/i.test(c.periodo)?14:7;
+  // Esperados con margen: un vencimiento solo cuenta como esperado/atrasado cuando
+  // ya pasó la ventana de su día. Ej. vence sábado: sáb/dom/lun en margen, martes atraso;
+  // vence miércoles o jueves: al día siguiente ya puede marcar atraso.
+  let esperados;
+  if(dia!==undefined&&primer){
+    const ancla=new Date(primer); ancla.setHours(12,0,0,0);
+    ancla.setDate(ancla.getDate()-(((ancla.getDay()-dia)%7+7)%7)); // día programado de la semana del primer pago/alta
+    const limite=new Date(hoy); limite.setHours(12,0,0,0); limite.setDate(limite.getDate()-((dia===undefined?0:margenDias(dia))+1));
+    esperados=limite<ancla?0:Math.floor((limite-ancla)/(periodoDias*864e5))+1;
+  } else {
+    esperados=periodoDias===14?Math.ceil(semanas/2):semanas;
+  }
+  const puntuales=(dia===undefined||!fechas.length)?null:fechas.filter(d=>dentroDeMargen(d,dia)).length;
+  const cuota=num(c.abonoSemanal);
+  const atrasoVigente=cuota>0 && saldo>0 && esperados>0 && pagado < esperados*cuota - cuota*0.5;
+  return {folio:c.folioCiclo||c.folio,precio,pagado,saldo,cargos,cargosHistorial,cargoAtrasoInicial,descuentos,pagos:pagos.length,primer,ultimo,semanas,esperados,
+    pct:precio?(precio-saldo)/precio*100:0, puntuales, fechasValidas:fechas.length, cuota, atrasoVigente, efectivo:esEfectivo(c), articulo:c.articulo||"",
+    diaPago:dia===undefined?null:DIAS_NOMBRE[dia], margenDias:dia===undefined?null:margenDias(dia), textoDiaPago:textoDiaPago(dia)};
+}
+// Política de incremento de préstamo (Rubén, 2026-12-20): solo al término normal
+// con saldo ≤20% del importe total, muy puntual en su ventana (≥90% de pagos), sin
+// atraso vigente ni cargos reales, una sola cuenta de efectivo activa y escalón
+// moderado (un nivel). Refinamiento: con buen historial y avance >70%, renovar el
+// efectivo liquidando el saldo completo antes de término sí se puede, pero SIN
+// incremento (mismo monto). Artículo de alto costo: revisión previa obligatoria.
+const ESCALONES_PRESTAMO=[3000,5000,7000,8000,9000,10000,12000,15000,20000];
+function montoPrestamoDe(articulo){ const m=String(articulo||"").match(/\$\s*([\d,]+(?:\.\d+)?)/);
+  return m?parseFloat(m[1].replace(/,/g,""))||0:0; }
+function escalonIncremento(actual){ if(!actual) return null;
+  const sig=ESCALONES_PRESTAMO.find(e=>e>actual);
+  return sig?{actual,sugerido:sig}:null; }
+function evaluarCredito(cuentas, historial, hoy=new Date(), solicitud="articulo", opciones={}){
+  const activas=cuentas.filter(c=>c.estadoCredito!=="archivado");
+  const ms=activas.map(c=>metricas(c,hoy));
+  const principal=ms.slice().sort((a,b)=>b.pct-a.pct)[0]||null;
+  const peor=ms.slice().sort((a,b)=>(b.atrasoVigente-a.atrasoVigente)||(a.pct-b.pct))[0]||null;
+  const exposicion=ms.reduce((s,m)=>s+m.saldo,0);
+  // Artículo solicitado (opcional, capturado en la evaluación): para advertir
+  // exposición resultante y nuevo pago semanal estimado antes de autorizar.
+  const precioArticulo=solicitud==="articulo"?num(opciones.precioArticulo||opciones.precioCreditoArticulo):0;
+  const plazoArticulo=solicitud==="articulo"?Math.max(0,Math.round(num(opciones.plazoArticulo||opciones.plazoSemanas))):0;
+  const pagoSemanalArticulo=solicitud==="articulo"?(num(opciones.pagoSemanalArticulo)||(precioArticulo&&plazoArticulo?precioArticulo/plazoArticulo:0)):0;
+  const pagoSemanalActual=ms.reduce((sum,m)=>sum+(m.cuota||0),0);
+  const exposicionResultante=exposicion+precioArticulo;
+  const articuloAltoCosto=!!(precioArticulo&&(precioArticulo>=10000
+    ||(pagoSemanalArticulo>0&&pagoSemanalActual>0&&pagoSemanalArticulo>pagoSemanalActual*0.5)
+    ||exposicionResultante>=15000));
+  const articuloSolicitado=solicitud==="articulo"?{precio:precioArticulo,plazo:plazoArticulo||null,
+    pagoSemanalEstimado:pagoSemanalArticulo,pagoSemanalActual,
+    pagoSemanalTotalEstimado:pagoSemanalActual+pagoSemanalArticulo,
+    exposicionActual:exposicion,exposicionResultante,altoCosto:articuloAltoCosto,
+    revisionPreviaObligatoria:articuloAltoCosto}:null;
+  const cargos=ms.reduce((s,m)=>s+m.cargos,0);
+  const pagos=ms.reduce((s,m)=>s+m.pagos,0), esperados=ms.reduce((s,m)=>s+m.esperados,0);
+  const punt=ms.filter(m=>m.puntuales!==null);
+  const puntualidad=punt.length? punt.reduce((s,m)=>s+m.puntuales,0)/Math.max(1,punt.reduce((s,m)=>s+(m.fechasValidas||0),0)) : 0.7;
+  const cumplimiento=esperados?Math.min(1,pagos/esperados):0.7;
+  const avance=principal?principal.pct/100:0;
+  const antiguedad=principal?Math.min(1,principal.semanas/26):0;
+  const hist=(historial||[]).length;
+  const partes={
+    "Puntualidad según su día (con margen)":Math.round(30*puntualidad),
+    "Pagos vs. esperados":Math.round(20*cumplimiento),
+    "Avance del crédito":Math.round(25*Math.min(1,avance)),
+    "Sin atrasos ni cargos":cargos>0?Math.max(0,15-Math.ceil(cargos/290)*5):15,
+    "Antigüedad e historial":Math.round(10*Math.min(1,antiguedad+hist*0.2))};
+  let score=Object.values(partes).reduce((a,b)=>a+b,0);
+  if(peor&&peor.atrasoVigente) score=Math.min(score,54);
+  const razones=[]; let decision, falta=null, reevaluar=null;
+  const buenHistorial=!ms.some(m=>m.atrasoVigente)&&score>=70;
+  // Incremento: se evalúa sobre la cuenta de efectivo, no sobre la de mayor avance.
+  const cuentasEfectivo=ms.filter(m=>m.efectivo);
+  const cuentaInc=solicitud==="efectivo"?cuentasEfectivo.slice().sort((a,b)=>b.pct-a.pct)[0]||null:null;
+  let incremento=null;
+  if(cuentaInc){
+    const puntInc=(cuentaInc.puntuales!==null&&cuentaInc.fechasValidas)?cuentaInc.puntuales/cuentaInc.fechasValidas:null;
+    const saldoPct=cuentaInc.precio?cuentaInc.saldo/cuentaInc.precio*100:100;
+    const bloqueos=[];
+    if(cuentaInc.saldo>cuentaInc.precio*0.20) bloqueos.push(`saldo ${saldoPct.toFixed(1)}% del importe total, arriba del 20% mínimo para incremento`);
+    if(puntInc===null||puntInc<0.90) bloqueos.push(`puntualidad ${puntInc===null?"sin fechas válidas":(puntInc*100).toFixed(0)+"% en su ventana"}, se requiere muy puntual (≥90%)`);
+    if(ms.some(m=>m.atrasoVigente)) bloqueos.push("atraso vigente en alguna cuenta activa");
+    if(cargos>0) bloqueos.push(`cargos reales aplicados en historial por $${cargos.toLocaleString("es-MX")}`);
+    if(cuentasEfectivo.length!==1) bloqueos.push(`${cuentasEfectivo.length} cuentas de efectivo activas, se requiere una sola`);
+    incremento={aplica:bloqueos.length===0,bloqueos,saldoPct,puntualidadPct:puntInc===null?null:puntInc*100,
+      escalon:escalonIncremento(montoPrestamoDe(cuentaInc.articulo)),cuotaActual:cuentaInc.cuota,folio:cuentaInc.folio};
+  }
+  // Renovación anticipada liquidando: buen historial, avance >70% (saldo <30%),
+  // saldo aún arriba del 20% (si no, iría por incremento/término normal), sin atraso
+  // ni cargos reales y una sola cuenta de efectivo. Mismo monto, sin incremento.
+  let renovacionAnticipada=null;
+  if(cuentaInc){
+    const montoActual=montoPrestamoDe(cuentaInc.articulo);
+    const aplicaAnticipada=!incremento.aplica
+      && cuentaInc.saldo>cuentaInc.precio*0.20
+      && cuentaInc.pct>70 && buenHistorial
+      && !ms.some(m=>m.atrasoVigente) && cargos===0
+      && cuentasEfectivo.length===1;
+    renovacionAnticipada={aplica:aplicaAnticipada,folio:cuentaInc.folio,
+      saldoLiquidar:cuentaInc.saldo,saldoPct:incremento.saldoPct,
+      montoActual,montoRenovacion:montoActual||null,sinIncremento:true};
+    incremento.renovacionAnticipada=renovacionAnticipada;
+  }
+  if(!principal){ decision="Sin cuenta activa para evaluar"; }
+  else if(cuentaInc&&peor.atrasoVigente){ decision="⏳ ESPERAR — incremento: atraso vigente";
+    razones.push(`La cuenta ${peor.folio} va atrasada; para incremento primero debe quedar al corriente.`);
+    falta=Math.max(0,peor.esperados*peor.cuota-peor.pagado); reevaluar="al regularizar y completar 4 pagos puntuales"; }
+  else if(cuentaInc){
+    if(incremento.aplica){ decision="✅ INCREMENTO DE PRÉSTAMO (no segundo efectivo)";
+      razones.push(`Saldo ${incremento.saldoPct.toFixed(1)}% ≤ 20% del importe total y muy puntual (${incremento.puntualidadPct.toFixed(0)}% en su ventana), sin atraso ni cargos reales y una sola cuenta de efectivo activa.`);
+      razones.push(incremento.escalon?`Escalón moderado sugerido, un solo nivel: $${incremento.escalon.actual.toLocaleString("es-MX")} → $${incremento.escalon.sugerido.toLocaleString("es-MX")}.`:"Escalón moderado sugerido: subir un solo nivel, sin brincar montos.");
+      razones.push(`⚠️ Antes de autorizar: revisar capacidad del nuevo pago semanal frente al actual ($${cuentaInc.cuota.toLocaleString("es-MX")}) y expediente vigente (domicilio y referencias).`); }
+    else if(renovacionAnticipada&&renovacionAnticipada.aplica){
+      decision="✅ RENOVAR EFECTIVO LIQUIDANDO SALDO (sin incremento)";
+      razones.push(`Buen historial y avance ${cuentaInc.pct.toFixed(1)}% > 70%, sin atraso vigente ni cargos reales; saldo ${incremento.saldoPct.toFixed(1)}% del importe total.`);
+      razones.push(`Puede renovar su préstamo liquidando primero el saldo completo de $${cuentaInc.saldo.toLocaleString("es-MX")}${renovacionAnticipada.montoActual?`, por el mismo monto de $${renovacionAnticipada.montoActual.toLocaleString("es-MX")}`:" por el mismo monto"}.`);
+      razones.push("⚠️ Sin incremento en esta renovación: la liquidación es antes de llegar a término normal. El incremento solo aplica al término normal, con saldo ≤20% y muy puntual.");
+      razones.push("Antes de autorizar: confirmar liquidación total del saldo, capacidad del pago semanal y expediente vigente (domicilio y referencias)."); }
+    else { decision="⏳ ESPERAR — incremento aún no aplica";
+      razones.push("Para incremento de préstamo se requiere llegar a término normal con saldo ≤20% y muy puntual, aunque ya pase del 70% pagado. Renovar antes liquidando el saldo, sin incremento, requiere buen historial, avance >70%, sin atraso ni cargos reales y una sola cuenta de efectivo.");
+      incremento.bloqueos.forEach(b=>razones.push(`Falta: ${b}.`));
+      if(cuentaInc.saldo>cuentaInc.precio*0.20){ falta=cuentaInc.saldo-cuentaInc.precio*0.20;
+        const sem=cuentaInc.cuota?Math.ceil(falta/cuentaInc.cuota):null;
+        reevaluar=sem?`en ~${sem} semanas pagando igual, al bajar el saldo al 20%`:"al bajar el saldo al 20%"; }
+      else reevaluar="al completar 4 pagos puntuales en su ventana y sin cargos nuevos"; } }
+  else if(peor.atrasoVigente){ decision="⏳ ESPERAR — atraso vigente";
+    razones.push(`La cuenta ${peor.folio} va atrasada; es el candado aunque las demás vayan bien.`);
+    falta=Math.max(0,peor.esperados*peor.cuota-peor.pagado); reevaluar="al regularizar y completar 4 pagos puntuales"; }
+  else if(principal.saldo<=principal.precio*0.20&&buenHistorial){ decision="✅ RENOVAR / REACTIVAR";
+    razones.push(`Saldo ${principal.saldo.toFixed(0)} ≤ 20% y buen historial.`); }
+  else if(principal.pct>70&&buenHistorial){ decision=articuloAltoCosto
+      ?"✅ SÍ APLICA PARA SEGUNDO CRÉDITO — artículo alto costo, revisión previa obligatoria"
+      :"✅ SÍ APLICA PARA SEGUNDO CRÉDITO";
+    razones.push(principal.efectivo?"Efectivo sí puede recibir artículo.":"Artículo sí puede recibir segundo artículo.");
+    razones.push(`Avance ${principal.pct.toFixed(1)}% > 70%, sin atrasos.`); }
+  else { decision="⏳ ESPERAR — avance insuficiente";
+    falta=Math.max(0,principal.precio*0.70-(principal.precio-principal.saldo))+1;
+    const sem=principal.cuota?Math.ceil(falta/principal.cuota):null;
+    reevaluar=sem?`en ~${sem} semanas pagando igual`:"al cruzar 70% pagado";
+    razones.push(`Lleva ${principal.pct.toFixed(1)}% pagado; para segundo crédito necesita pasar del 70%.`); }
+  if(solicitud==="articulo"&&decision.startsWith("✅")&&(decision.includes("SEGUNDO CRÉDITO")||decision.includes("RENOVAR"))){
+    if(precioArticulo>0){
+      razones.push(`Artículo solicitado: precio a crédito $${precioArticulo.toLocaleString("es-MX")}${plazoArticulo?` a ${plazoArticulo} semanas`:""}; pago semanal estimado $${Math.round(pagoSemanalArticulo).toLocaleString("es-MX")}. Pago semanal actual $${pagoSemanalActual.toLocaleString("es-MX")} → total estimado $${Math.round(pagoSemanalActual+pagoSemanalArticulo).toLocaleString("es-MX")}.`);
+      razones.push(`Exposición total actual $${exposicion.toLocaleString("es-MX")} → resultante $${exposicionResultante.toLocaleString("es-MX")} si se autoriza el artículo.`);
+      if(articuloAltoCosto) razones.push("⚠️ Artículo de alto costo: revisión previa obligatoria de capacidad y riesgo antes de autorizar, porque el nuevo pago semanal puede presionar sus pagos futuros. No autorizar solo por el buen historial.");
+      else razones.push("Antes de autorizar: revisar capacidad del nuevo pago semanal y expediente vigente.");
+    } else {
+      razones.push(`Exposición total actual $${exposicion.toLocaleString("es-MX")}. Si elige un artículo de alto costo, revisión previa obligatoria: capturar precio a crédito y plazo para estimar el nuevo pago semanal, revisar capacidad y riesgo antes de autorizar.`);
+    }
+  }
+  if(ms.length>1) razones.push(`Barrido: ${ms.length} cuentas activas, exposición total $${exposicion.toLocaleString("es-MX")}.`);
+  if(hist) razones.push(`Historial archivado: ${hist} crédito(s) anterior(es) contados.`);
+  if(cargos>0) razones.push(`Cargos reales aplicados en historial: $${cargos.toLocaleString("es-MX")}.`);
+  const cargoInfo=ms.reduce((s,m)=>s+(m.cargoAtrasoInicial||0),0);
+  if(cargoInfo>0&&cargos===0) razones.push(`Cargo por atraso configurado (informativo, no aplicado): $${cargoInfo.toLocaleString("es-MX")}.`);
+  return {score,decision,razones,partes,cuentas:ms,exposicion,falta,reevaluar,historial:hist,incremento,renovacionAnticipada,articuloSolicitado};
+}
+
+
+// Emparejamiento estricto de cuentas del mismo cliente (corrección 2026-12-20):
+// campos vacíos/inválidos nunca emparejan; se exige teléfono válido Y nombre coincidente/similar,
+// o un identificador de cliente compartido. Ante duda, solo la cuenta consultada.
+function telNorm(v){ const d=String(v||"").replace(/\D/g,"").slice(-10);
+  if(d.length!==10) return "";
+  if(/^(\d)\1{9}$/.test(d)||d==="1234567890"||d==="0123456789") return "";
+  return d; }
+function nombreNorm(v){ return norm(v).replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim(); }
+function nombreSimilar(a,b){ const na=nombreNorm(a), nb=nombreNorm(b);
+  if(!na||!nb) return false;
+  if(na===nb) return true;
+  const ta=na.split(" "), tb=nb.split(" ");
+  if(ta.length<2||tb.length<2) return false;
+  const sa=new Set(ta), sb=new Set(tb);
+  const comunes=[...sa].filter(t=>sb.has(t)).length;
+  const union=new Set([...sa,...sb]).size;
+  // Similar solo si comparten casi todos los tokens (orden distinto o un apellido omitido)
+  const menor=sa.size<=sb.size?sa:sb, mayor=sa.size<=sb.size?sb:sa;
+  const subconjunto=[...menor].every(t=>mayor.has(t));
+  return ta[0]===tb[0] && comunes>=2 && (subconjunto || comunes/union>=0.75);
+}
+function idClienteDe(c){ const id=String((c&&(c.clienteId||c.idCliente||c.cliente_id))||"").trim(); return id; }
+function esMismoCliente(consultado, otro){
+  if(!consultado||!otro) return false;
+  const idA=idClienteDe(consultado), idB=idClienteDe(otro);
+  if(idA&&idB&&idA===idB) return true;
+  const telA=telNorm(consultado.telefono), telB=telNorm(otro.telefono);
+  if(!telA||!telB||telA!==telB) return false;
+  return nombreSimilar(consultado.nombre, otro.nombre);
+}
+function seleccionarCuentasMismoCliente(consultado, cuentas){
+  const lista=Array.isArray(cuentas)?cuentas:[];
+  const seleccionadas=[], avisos=[];
+  let excluidasTelefono=0, excluidasNombre=0;
+  for(const c of lista){
+    const esConsultada = c===consultado || (consultado&&c&&consultado.id&&c.id&&consultado.id===c.id);
+    if(esConsultada){ if(!seleccionadas.includes(c)) seleccionadas.push(c); continue; }
+    if(esMismoCliente(consultado,c)){ seleccionadas.push(c); continue; }
+    const telA=telNorm(consultado&&consultado.telefono), telB=telNorm(c&&c.telefono);
+    if(telA&&telB&&telA===telB) excluidasTelefono++;
+    else if(nombreSimilar(consultado&&consultado.nombre,c&&c.nombre)) excluidasNombre++;
+  }
+  if(!seleccionadas.length&&consultado) seleccionadas.push(consultado);
+  if(!telNorm(consultado&&consultado.telefono)||!nombreNorm(consultado&&consultado.nombre))
+    avisos.push("⚠️ Datos incompletos (teléfono válido y nombre) en la cuenta consultada: se evaluó solo esta cuenta, sin barrido.");
+  if(excluidasTelefono) avisos.push(`⚠️ ${excluidasTelefono} cuenta(s) comparten teléfono pero el nombre no coincide: no se incluyeron.`);
+  if(excluidasNombre) avisos.push(`⚠️ ${excluidasNombre} cuenta(s) tienen nombre similar pero teléfono distinto o vacío: no se incluyeron.`);
+  return {cuentas:seleccionadas, avisos};
+}
+
+// Fase 3 DistintaPay — Mensaje al cliente desde la evaluación (vista previa editable, nunca envío automático)
+function primerNombre(nombre){
+  const n=String(nombre||"").trim().split(/\s+/)[0]||"";
+  return n? n.charAt(0).toUpperCase()+n.slice(1).toLowerCase() : "";
+}
+function dineroMensaje(n){ return "$"+Math.round(Number(n)||0).toLocaleString("es-MX"); }
+function generarMensajeEvaluacion(cliente, r, solicitud){
+  const nombre=primerNombre(cliente&&cliente.nombre);
+  const saludo=nombre?`Hola ${nombre}, ¡buen día!`:"Hola, ¡buen día!";
+  const decision=String((r&&r.decision)||"");
+  const falta=r&&r.falta?dineroMensaje(r.falta):null;
+  const reevaluar=r&&r.reevaluar?String(r.reevaluar):null;
+  if(decision.includes("RENOVAR EFECTIVO LIQUIDANDO")){
+    const ra=r&&r.renovacionAnticipada;
+    const saldo=ra&&ra.saldoLiquidar?dineroMensaje(ra.saldoLiquidar):null;
+    const monto=ra&&ra.montoRenovacion?dineroMensaje(ra.montoRenovacion):null;
+    return `${saludo} Soy de Distinta.com. Revisamos tu cuenta y, por tu buen manejo de pagos, tienes la opción de renovar tu préstamo${monto?` por el mismo monto de ${monto}`:" por el mismo monto"} si primero liquidas tu saldo completo${saldo?` de ${saldo}`:""}. 🎉\n\nEn esta renovación anticipada no aplicaría incremento, porque la liquidación sería antes de llegar al término normal de tu préstamo; el incremento se revisa cuando un crédito llega a su término con saldo mínimo y pagos muy puntuales.\n\nSi te interesa, respóndeme por este medio y revisamos juntos la liquidación y la renovación. La autorización final queda sujeta a la revisión de tu capacidad de pago y de tu expediente vigente.\n\n¡Gracias por tu confianza!`;
+  }
+  if(decision.includes("RENOVAR")){
+    const art=r&&r.articuloSolicitado;
+    if(solicitud==="articulo"&&art&&art.altoCosto){
+      const pago=art.pagoSemanalEstimado?` El pago semanal estimado sería de ${dineroMensaje(art.pagoSemanalEstimado)}.`:"";
+      return `${saludo} Soy de Distinta.com. Revisamos tu cuenta y, por tu buen manejo de pagos, ya tienes la opción de renovar tu crédito con nosotros. 🎉\n\nComo el artículo que te interesa es de mayor monto, antes de autorizarlo necesitamos hacer una revisión previa contigo para confirmar que el nuevo pago semanal te quede cómodo.${pago} Si te interesa, respóndeme por este medio y lo revisamos juntos. La autorización final queda sujeta a esa revisión de capacidad y a tu expediente vigente.\n\n¡Gracias por tu confianza!`;
+    }
+    return `${saludo} Soy de Distinta.com. Revisamos tu cuenta y, por tu buen manejo de pagos, ya tienes la opción de renovar tu crédito con nosotros. 🎉\n\nSi te interesa, respóndeme por este medio y te comparto las opciones disponibles para que elijas la que mejor te convenga. La autorización final queda sujeta a la revisión de tu expediente.\n\n¡Gracias por tu confianza!`;
+  }
+  if(decision.includes("ESPERAR")&&decision.toLowerCase().includes("incremento")){
+    return `${saludo} Soy de Distinta.com. Revisamos tu cuenta para un posible incremento de tu préstamo y vas por muy buen camino con tus pagos. Todavía no es el momento de autorizarlo, porque para el incremento necesitamos que tu saldo baje a un monto mínimo y mantener tus pagos muy puntuales${falta?` (aproximadamente ${falta} para llegar a ese saldo mínimo)`:""}.\n\nSigue pagando como hasta ahora${reevaluar?` y lo volvemos a revisar ${reevaluar}`:" y lo volvemos a revisar más adelante"}. En cuanto cumplas esas condiciones, con gusto revisamos el incremento contigo.\n\n¡Gracias por tu confianza!`;
+  }
+  if(decision.includes("INCREMENTO")){
+    const esc=r&&r.incremento&&r.incremento.escalon?` de un solo escalón (por ejemplo, de ${dineroMensaje(r.incremento.escalon.actual)} a ${dineroMensaje(r.incremento.escalon.sugerido)})`:" moderado, de un solo escalón";
+    return `${saludo} Soy de Distinta.com. Revisamos tu cuenta y, por tu muy buen manejo de pagos, tienes la opción de solicitar un incremento${esc} de tu préstamo actual. 🎉\n\nNo sería un segundo préstamo separado, sino un aumento sobre el que ya tienes. Si te interesa, respóndeme por este medio y revisamos juntos el monto y el nuevo pago semanal. La autorización final queda sujeta a la revisión de tu capacidad de pago y de tu expediente vigente.\n\n¡Gracias por tu confianza!`;
+  }
+  if(decision.includes("SEGUNDO CRÉDITO")){
+    const que=solicitud==="efectivo" ? "un nuevo crédito" : "un artículo adicional a crédito";
+    const art=r&&r.articuloSolicitado;
+    if(solicitud==="articulo"&&art&&art.altoCosto){
+      const pago=art.pagoSemanalEstimado?` El pago semanal estimado sería de ${dineroMensaje(art.pagoSemanalEstimado)}.`:"";
+      return `${saludo} Soy de Distinta.com. Revisamos tu cuenta y, por tu buen manejo de pagos, ya puedes acceder a ${que} con nosotros. 🎉\n\nComo el artículo que te interesa es de mayor monto, antes de autorizarlo necesitamos hacer una revisión previa contigo para confirmar que el nuevo pago semanal te quede cómodo y cuidar tu historial.${pago} Si te interesa, respóndeme por este medio y lo revisamos juntos. La autorización final queda sujeta a esa revisión de capacidad y a tu expediente vigente.\n\n¡Gracias por tu confianza!`;
+    }
+    return `${saludo} Soy de Distinta.com. Revisamos tu cuenta y, por tu buen manejo de pagos, ya puedes acceder a ${que} con nosotros. 🎉\n\nSi te interesa, respóndeme por este medio y te comparto las opciones disponibles para que elijas la que mejor te convenga. La autorización final queda sujeta a la revisión de tu capacidad de pago y de tu expediente vigente.\n\n¡Gracias por tu confianza!`;
+  }
+  if(decision.includes("atraso vigente")){
+    return `${saludo} Soy de Distinta.com. Revisamos tu cuenta para un posible nuevo crédito. Por el momento, para cuidar tu historial y que puedas acceder a mejores opciones, primero necesitamos que tu cuenta quede al corriente${falta?` (el monto para regularizar es de ${falta})`:""}.\n\nEn cuanto quede regularizada${reevaluar?` y ${reevaluar}`:""}, con gusto volvemos a revisar tu cuenta para un nuevo crédito. Si necesitas que revisemos juntos tu saldo o tu fecha de pago, respóndeme por este medio y te apoyo.\n\n¡Gracias por tu confianza!`;
+  }
+  if(decision.includes("ESPERAR")){
+    return `${saludo} Soy de Distinta.com. Revisamos tu cuenta para un posible nuevo crédito y vas por muy buen camino con tus pagos. Todavía no es el momento de autorizarlo, porque aún falta avanzar un poco más en tu crédito actual${falta?` (aproximadamente ${falta} para llegar al avance necesario)`:""}.\n\nSigue pagando como hasta ahora${reevaluar?` y lo volvemos a revisar ${reevaluar}`:" y lo volvemos a revisar más adelante"}. En cuanto alcances el avance, con gusto te compartimos las opciones disponibles.\n\n¡Gracias por tu confianza!`;
+  }
+  return `${saludo} Soy de Distinta.com. Revisamos tu cuenta y, por el momento, no tenemos una opción de nuevo crédito para ofrecerte. Con gusto volvemos a revisarla más adelante conforme avance tu crédito actual.\n\nSi tienes alguna duda sobre tu saldo o tus pagos, respóndeme por este medio y te apoyo.\n\n¡Gracias por tu confianza!`;
+}
+function urlWhatsAppMensaje(telefono, texto){
+  const tel=typeof telNorm==="function" ? telNorm(telefono) : String(telefono||"").replace(/\D/g,"").slice(-10);
+  if(!tel||tel.length!==10) return null;
+  return `https://api.whatsapp.com/send?phone=521${tel}&text=${encodeURIComponent(String(texto||""))}`;
+}
+if(typeof module!=="undefined") module.exports={generarMensajeEvaluacion,urlWhatsAppMensaje,primerNombre};
+
+
+// Fase 3: vista previa editable del mensaje; nunca se envía solo.
+let evalMensajeActual={cliente:null,resultado:null,solicitud:"articulo"};
+function mostrarMensajeEvaluacion(){
+  const caja=document.getElementById("evalMensajeCaja"); if(!caja) return;
+  const texto=generarMensajeEvaluacion(evalMensajeActual.cliente,evalMensajeActual.resultado,evalMensajeActual.solicitud);
+  caja.style.display="block";
+  const area=document.getElementById("evalMensajeTexto"); area.value=texto;
+  const tel=telNorm(evalMensajeActual.cliente&&evalMensajeActual.cliente.telefono);
+  const btn=document.getElementById("evalMensajeWhatsApp");
+  const aviso=document.getElementById("evalMensajeAviso");
+  if(tel){ btn.disabled=false; aviso.textContent="Al abrir WhatsApp solo se precarga el texto: tú revisas y presionas enviar."; }
+  else { btn.disabled=true; aviso.textContent="⚠️ Este cliente no tiene teléfono válido de 10 dígitos: puedes copiar el texto, pero no abrir WhatsApp."; }
+  area.focus();
+}
+window.mostrarMensajeEvaluacion=mostrarMensajeEvaluacion;
+async function copiarMensajeEvaluacion(){
+  const area=document.getElementById("evalMensajeTexto"); if(!area) return;
+  const aviso=document.getElementById("evalMensajeAviso");
+  try{ await navigator.clipboard.writeText(area.value); aviso.textContent="✅ Texto copiado. Pégalo donde lo necesites; no se envió nada."; }
+  catch(e){ area.select(); document.execCommand("copy"); aviso.textContent="✅ Texto copiado. Pégalo donde lo necesites; no se envió nada."; }
+}
+window.copiarMensajeEvaluacion=copiarMensajeEvaluacion;
+function abrirWhatsAppEvaluacion(){
+  const area=document.getElementById("evalMensajeTexto"); if(!area) return;
+  const url=urlWhatsAppMensaje(evalMensajeActual.cliente&&evalMensajeActual.cliente.telefono, area.value);
+  if(!url){ document.getElementById("evalMensajeAviso").textContent="⚠️ Sin teléfono válido de 10 dígitos no se puede abrir WhatsApp; copia el texto."; return; }
+  window.open(url,"_blank");
+}
+window.abrirWhatsAppEvaluacion=abrirWhatsAppEvaluacion;
+
+async function abrirEvaluacionCredito(soloRecalcular){
+  const cliente=clientesBD[clienteSeleccionadoIndex]; if(!cliente) return;
+  const barrido=seleccionarCuentasMismoCliente(cliente,clientesBD);
+  const cuentas=barrido.cuentas;
+  let historial=[];
+  try{ const snap=await getDocs(collection(db,COLECCION_HISTORIAL));
+    historial=snap.docs.map(d=>d.data()).filter(x=>esMismoCliente(cliente,x.datos||x)); }catch(e){}
+  const sol=document.getElementById("evalSolicitud").value;
+  const datosArticulo=document.getElementById("evalArticuloDatos");
+  if(datosArticulo) datosArticulo.style.display=sol==="articulo"?"flex":"none";
+  const precioArticulo=parseFloat((document.getElementById("evalArticuloPrecio")||{}).value)||0;
+  const plazoArticulo=parseInt((document.getElementById("evalArticuloPlazo")||{}).value,10)||0;
+  const r=evaluarCredito(cuentas,historial,new Date(),sol,{precioArticulo,plazoArticulo});
+  evalMensajeActual={cliente,resultado:r,solicitud:sol};
+  const dinero=n=>"$"+Math.round(n).toLocaleString("es-MX");
+  document.getElementById("evalResultado").innerHTML=
+   `<div class="text-center"><div style="font-size:44px;font-weight:800">${r.score}<small class="text-muted" style="font-size:18px">/100</small></div>
+    <div class="progress mb-2"><div class="progress-bar" style="width:${r.score}%"></div></div>
+    <div class="alert ${r.decision.startsWith("✅")?"alert-success":"alert-warning"} fw-bold">${r.decision}</div></div>`+
+   r.cuentas.map(c=>`<div class="d-flex justify-content-between border-bottom py-1"><span>${c.folio} · ${c.articulo}<br><small class="text-muted">${c.textoDiaPago}</small></span><b>${c.pct.toFixed(1)}% pagado · saldo ${dinero(c.saldo)}${c.atrasoVigente?" · ⚠️ atrasada":""}</b></div>`).join("")+
+   `<div class="d-flex justify-content-between border-bottom py-1"><span>Cuentas activas / exposición</span><b>${r.cuentas.length} · ${dinero(r.exposicion)}</b></div>`+
+   Object.entries(r.partes).map(([k,v])=>`<div class="d-flex justify-content-between border-bottom py-1"><span>${k}</span><b>${v}</b></div>`).join("")+
+   `<ul class="mt-2">${r.razones.map(x=>`<li>${x}</li>`).join("")}</ul>`+
+   (barrido.avisos.length?`<div class="alert alert-warning py-2">${barrido.avisos.join("<br>")}</div>`:"")+
+   (r.falta?`<p><b>Cuánto falta:</b> ${dinero(r.falta)} · <b>Reevaluar:</b> ${r.reevaluar}</p>`:"")+
+   `<div class="d-grid mt-3"><button type="button" class="btn btn-success fw-bold" onclick="mostrarMensajeEvaluacion()">💬 Mensaje al cliente</button></div>
+    <div id="evalMensajeCaja" style="display:none" class="mt-3">
+      <label class="form-label fw-bold">Vista previa editable (no se envía solo)</label>
+      <textarea id="evalMensajeTexto" class="form-control" rows="9"></textarea>
+      <div class="d-flex gap-2 mt-2 flex-wrap">
+        <button type="button" class="btn btn-outline-primary fw-bold" onclick="copiarMensajeEvaluacion()">📋 Copiar texto</button>
+        <button type="button" id="evalMensajeWhatsApp" class="btn btn-success fw-bold" onclick="abrirWhatsAppEvaluacion()">Abrir WhatsApp con texto precargado</button>
+      </div>
+      <p id="evalMensajeAviso" class="text-muted small mt-2"></p>
+    </div>`;
+  if(!soloRecalcular) new bootstrap.Modal(document.getElementById("modalEvaluacion")).show();
+}
+window.abrirEvaluacionCredito=abrirEvaluacionCredito;
+
+
+
+// Evaluación masiva DistintaPay (Rubén, 2026-12-20): un botón barre todas las
+// cuentas activas, agrupa por cliente con el barrido estricto existente
+// (teléfono válido + nombre coincidente/similar, o clienteId; campos vacíos
+// nunca emparejan) y clasifica la mejor acción para contactar.
+// Políticas vigentes: segundo crédito >70% pagado; renovar/reactivar saldo
+// ≤20%; incremento efectivo solo saldo ≤20% y muy puntual; renovar efectivo
+// liquidando saldo sin incremento con avance >70%; artículo alto costo con
+// revisión previa (se captura precio/plazo en la evaluación individual).
+// Solo lectura: no guarda ni envía nada; el mensaje es vista previa editable.
+let _evMasivaDeps=null;
+if(typeof module!=="undefined"&&typeof require==="function"){
+  try{ _evMasivaDeps={...require("../distintapay-fase2-evaluacion/evaluacion.js"),
+                      ...require("../distintapay-fase3-mensaje/mensaje.js")}; }catch(e){}
+}
+function _dep(nombre){ const locales={evaluarCredito,esMismoCliente};
+  return (_evMasivaDeps&&_evMasivaDeps[nombre])||locales[nombre]; }
+
+const CATEGORIAS_MASIVA={
+  incremento:{etiqueta:"✅ Incremento préstamo",orden:1},
+  liquidar_renovar:{etiqueta:"✅ Liquidar y renovar (sin incremento)",orden:2},
+  renovar:{etiqueta:"✅ Renovar / reactivar",orden:3},
+  segundo:{etiqueta:"✅ Segundo crédito",orden:4},
+  esperar:{etiqueta:"⏳ Esperar",orden:5},
+  atraso:{etiqueta:"⚠️ Atraso vigente",orden:6}
+};
+
+// Agrupa cuentas activas por cliente (union-find con esMismoCliente estricto).
+function agruparClientesMasiva(cuentas){
+  const esMismo=_dep("esMismoCliente");
+  const activas=(cuentas||[]).filter(c=>c&&c.estadoCredito!=="archivado");
+  const padre=activas.map((_,i)=>i);
+  const raiz=i=>{ while(padre[i]!==i){ padre[i]=padre[padre[i]]; i=padre[i]; } return i; };
+  for(let i=0;i<activas.length;i++) for(let j=i+1;j<activas.length;j++)
+    if(esMismo(activas[i],activas[j])){ const a=raiz(i),b=raiz(j); if(a!==b) padre[b]=a; }
+  const grupos=new Map();
+  activas.forEach((c,i)=>{ const r=raiz(i); if(!grupos.has(r)) grupos.set(r,[]); grupos.get(r).push(c); });
+  return [...grupos.values()];
+}
+
+// Clasifica un grupo: evalúa artículo y (si hay efectivo) efectivo, y elige
+// la mejor acción de contacto. La peor cuenta manda: atraso bloquea todo.
+function clasificarGrupoMasiva(cuentasGrupo,historial,hoy){
+  const evaluar=_dep("evaluarCredito");
+  const rArt=evaluar(cuentasGrupo,historial,hoy,"articulo",{});
+  const hayEfectivo=rArt.cuentas.some(c=>c.efectivo);
+  const rEfe=hayEfectivo?evaluar(cuentasGrupo,historial,hoy,"efectivo",{}):null;
+  let categoria,solicitud,resultado;
+  if(rArt.cuentas.some(c=>c.atrasoVigente)){ categoria="atraso"; solicitud="articulo"; resultado=rArt; }
+  else if(rEfe&&rEfe.decision.includes("INCREMENTO")){ categoria="incremento"; solicitud="efectivo"; resultado=rEfe; }
+  else if(rEfe&&rEfe.decision.includes("RENOVAR EFECTIVO LIQUIDANDO")){ categoria="liquidar_renovar"; solicitud="efectivo"; resultado=rEfe; }
+  else if(rArt.decision.includes("RENOVAR")){ categoria="renovar"; solicitud="articulo"; resultado=rArt; }
+  else if(rArt.decision.includes("SEGUNDO CRÉDITO")){ categoria="segundo"; solicitud="articulo"; resultado=rArt; }
+  else{
+    categoria="esperar";
+    // Para esperar se muestra la ruta más cercana (menor cuánto falta).
+    const candidatos=[{r:rArt,s:"articulo"}]; if(rEfe) candidatos.push({r:rEfe,s:"efectivo"});
+    candidatos.sort((a,b)=>(a.r.falta==null?Infinity:a.r.falta)-(b.r.falta==null?Infinity:b.r.falta));
+    resultado=candidatos[0].r; solicitud=candidatos[0].s;
+  }
+  const rep=cuentasGrupo[0]||{};
+  return {
+    cliente:rep, nombre:rep.nombre||"", telefono:rep.telefono||"",
+    folios:resultado.cuentas.map(c=>c.folio),
+    cuentas:resultado.cuentas, numCuentas:resultado.cuentas.length,
+    categoria, etiqueta:CATEGORIAS_MASIVA[categoria].etiqueta,
+    orden:CATEGORIAS_MASIVA[categoria].orden,
+    decision:resultado.decision, score:resultado.score,
+    exposicion:resultado.exposicion, falta:resultado.falta,
+    reevaluar:resultado.reevaluar, razones:resultado.razones,
+    solicitud, resultado
+  };
+}
+
+function evaluarMasiva(cuentas,historial,hoy){
+  const esMismo=_dep("esMismoCliente");
+  const fecha=hoy||new Date();
+  const hist=historial||[];
+  return agruparClientesMasiva(cuentas).map(grupo=>{
+    const rep=grupo[0];
+    const histCliente=hist.filter(x=>esMismo(rep,(x&&x.datos)||x));
+    return clasificarGrupoMasiva(grupo,histCliente,fecha);
+  }).sort((a,b)=>a.orden-b.orden||b.score-a.score);
+}
+
+function filtrarMasiva(filas,filtro,busqueda){
+  const q=String(busqueda||"").toLowerCase().trim();
+  return (filas||[]).filter(f=>
+    (!filtro||filtro==="todas"||f.categoria===filtro) &&
+    (!q||(f.nombre+" "+f.folios.join(" ")+" "+f.telefono).toLowerCase().includes(q)));
+}
+function ordenarMasiva(filas,criterio){
+  const copia=(filas||[]).slice();
+  if(criterio==="score") copia.sort((a,b)=>b.score-a.score);
+  else if(criterio==="falta") copia.sort((a,b)=>(a.falta==null?Infinity:a.falta)-(b.falta==null?Infinity:b.falta));
+  else if(criterio==="exposicion") copia.sort((a,b)=>b.exposicion-a.exposicion);
+  else if(criterio==="folio") copia.sort((a,b)=>String(a.folios[0]).localeCompare(String(b.folios[0]),"es",{numeric:true}));
+  else copia.sort((a,b)=>a.orden-b.orden||b.score-a.score);
+  return copia;
+}
+function csvMasiva(filas){
+  const esc=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"';
+  const lineas=[["Folio(s)","Nombre","Telefono","Cuentas activas","Categoria","Decision","Calificacion","Exposicion","Cuanto falta","Reevaluar"].join(",")];
+  for(const f of filas||[]) lineas.push([f.folios.join(" / "),f.nombre,f.telefono,f.numCuentas,
+    f.etiqueta,f.decision,f.score,Math.round(f.exposicion),
+    f.falta==null?"":Math.round(f.falta),f.reevaluar||""].map(esc).join(","));
+  return "\ufeff"+lineas.join("\r\n");
+}
+if(typeof module!=="undefined") module.exports={agruparClientesMasiva,clasificarGrupoMasiva,
+  evaluarMasiva,filtrarMasiva,ordenarMasiva,csvMasiva,CATEGORIAS_MASIVA};
+
+
+// ---- Módulo 6: Evaluación masiva (solo lectura, nunca envío automático) ----
+let filasMasiva=[], filaMasivaActual=null;
+function escMasiva(v){ return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+async function ejecutarEvaluacionMasiva(){
+  const btn=document.getElementById("btnEvaluacionMasiva");
+  const estado=document.getElementById("estadoMasiva");
+  if(btn) btn.disabled=true;
+  if(estado) estado.textContent="Barriendo todas las cuentas activas y evaluando por cliente…";
+  let historial=[];
+  try{ const snap=await getDocs(collection(db,COLECCION_HISTORIAL));
+    historial=snap.docs.map(d=>d.data()); }catch(e){}
+  filasMasiva=evaluarMasiva(clientesBD,historial,new Date());
+  if(btn) btn.disabled=false;
+  renderEvaluacionMasiva();
+}
+window.ejecutarEvaluacionMasiva=ejecutarEvaluacionMasiva;
+function filasMasivaVisibles(){
+  const filtro=(document.getElementById("filtroMasiva")||{}).value||"todas";
+  const busqueda=(document.getElementById("buscarMasiva")||{}).value||"";
+  const orden=(document.getElementById("ordenMasiva")||{}).value||"accion";
+  return ordenarMasiva(filtrarMasiva(filasMasiva,filtro,busqueda),orden);
+}
+function renderEvaluacionMasiva(){
+  const dinero=n=>"$"+Math.round(n||0).toLocaleString("es-MX");
+  const conteo={}; filasMasiva.forEach(f=>conteo[f.categoria]=(conteo[f.categoria]||0)+1);
+  const resumen=document.getElementById("resumenMasiva");
+  if(resumen) resumen.innerHTML=filasMasiva.length
+    ? `<span class="badge bg-dark fs-6 me-1">👥 ${filasMasiva.length} clientes</span>`+
+      Object.entries(CATEGORIAS_MASIVA).filter(([k])=>conteo[k])
+        .map(([k,v])=>`<span class="badge ${k==="atraso"?"bg-danger":k==="esperar"?"bg-warning text-dark":"bg-success"} fs-6 me-1">${v.etiqueta}: ${conteo[k]}</span>`).join("")
+    : "";
+  const estado=document.getElementById("estadoMasiva");
+  const visibles=filasMasivaVisibles();
+  if(estado) estado.textContent=filasMasiva.length
+    ? `Mostrando ${visibles.length} de ${filasMasiva.length} clientes. Solo lectura: no se guardó ni se envió nada.`
+    : "Aprieta «Ejecutar barrido» para evaluar todas las cuentas.";
+  const cuerpo=document.getElementById("cuerpoTablaMasiva");
+  if(!cuerpo) return;
+  cuerpo.innerHTML=visibles.map(f=>{
+    const idx=filasMasiva.indexOf(f);
+    const color=f.categoria==="atraso"?"danger":f.categoria==="esperar"?"warning":"success";
+    return `<tr>
+      <td class="fw-bold">${escMasiva(f.folios.join(" / "))}</td>
+      <td class="text-start">${escMasiva(f.nombre)}<br><small class="text-muted">${escMasiva(f.telefono||"sin teléfono")} · ${f.numCuentas} cuenta(s)</small></td>
+      <td><span class="badge bg-${color} ${color==="warning"?"text-dark":""}">${escMasiva(f.etiqueta)}</span><br><small>${escMasiva(f.decision)}</small></td>
+      <td class="fw-bold fs-5">${f.score}<small class="text-muted">/100</small></td>
+      <td>${dinero(f.exposicion)}</td>
+      <td>${f.falta?dinero(f.falta)+"<br><small class='text-muted'>"+escMasiva(f.reevaluar||"")+"</small>":"—"}</td>
+      <td><button type="button" class="btn btn-success btn-sm fw-bold" onclick="mensajeMasiva(${idx})">💬 Mensaje</button></td>
+    </tr>`;
+  }).join("")||`<tr><td colspan="7" class="text-muted py-3">Sin clientes para este filtro.</td></tr>`;
+}
+window.renderEvaluacionMasiva=renderEvaluacionMasiva;
+function mensajeMasiva(idx){
+  const f=filasMasiva[idx]; if(!f) return;
+  filaMasivaActual=f;
+  document.getElementById("tituloMensajeMasiva").textContent=
+    `💬 Mensaje — ${f.folios.join(" / ")} · ${f.nombre}`;
+  const area=document.getElementById("textoMensajeMasiva");
+  area.value=generarMensajeEvaluacion(f.cliente,f.resultado,f.solicitud);
+  const tel=telNorm(f.telefono);
+  const btn=document.getElementById("btnWhatsAppMasiva");
+  const aviso=document.getElementById("avisoMensajeMasiva");
+  btn.disabled=!tel;
+  aviso.textContent=tel
+    ? "Vista previa editable: al abrir WhatsApp solo se precarga el texto; tú revisas y presionas enviar. Nunca se envía solo."
+    : "⚠️ Sin teléfono válido de 10 dígitos: puedes copiar el texto, pero no abrir WhatsApp.";
+  new bootstrap.Modal(document.getElementById("modalMensajeMasiva")).show();
+}
+window.mensajeMasiva=mensajeMasiva;
+async function copiarMensajeMasiva(){
+  const area=document.getElementById("textoMensajeMasiva");
+  const aviso=document.getElementById("avisoMensajeMasiva");
+  try{ await navigator.clipboard.writeText(area.value); }
+  catch(e){ area.select(); document.execCommand("copy"); }
+  aviso.textContent="✅ Texto copiado. Pégalo donde lo necesites; no se envió nada.";
+}
+window.copiarMensajeMasiva=copiarMensajeMasiva;
+function abrirWhatsAppMasiva(){
+  if(!filaMasivaActual) return;
+  const url=urlWhatsAppMensaje(filaMasivaActual.telefono,
+    document.getElementById("textoMensajeMasiva").value);
+  if(url) window.open(url,"_blank");
+}
+window.abrirWhatsAppMasiva=abrirWhatsAppMasiva;
+function exportarMasivaCSV(){
+  const blob=new Blob([csvMasiva(filasMasivaVisibles())],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="evaluacion-masiva-"+new Date().toISOString().slice(0,10)+".csv";
+  a.click(); URL.revokeObjectURL(a.href);
+}
+window.exportarMasivaCSV=exportarMasivaCSV;
+
 </script>
 
+
+<div class="modal fade" id="modalEvaluacion" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+<div class="modal-header bg-primary text-white"><h5 class="modal-title fw-bold">⭐ Evaluar crédito</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+<div class="modal-body">
+<label class="form-label fw-bold">¿Qué solicita el cliente?</label>
+<select id="evalSolicitud" class="form-select mb-3" onchange="abrirEvaluacionCredito(true)">
+<option value="articulo">Artículo</option><option value="efectivo">Préstamo en efectivo</option></select>
+<div id="evalArticuloDatos" class="row g-2 mb-3">
+<div class="col-7"><label class="form-label fw-bold">Precio a crédito del artículo solicitado (opcional)</label><input id="evalArticuloPrecio" type="number" min="0" step="any" class="form-control" placeholder="Ej. 18000" onchange="abrirEvaluacionCredito(true)"></div>
+<div class="col-5"><label class="form-label fw-bold">Plazo (semanas)</label><input id="evalArticuloPlazo" type="number" min="1" step="1" class="form-control" value="52" onchange="abrirEvaluacionCredito(true)"></div>
+<div class="col-12"><small class="text-muted">Si capturas precio y plazo, la evaluación estima el nuevo pago semanal y advierte exposición total y riesgo si es artículo de alto costo (revisión previa obligatoria).</small></div>
+</div>
+<div id="evalResultado"></div>
+<p class="text-muted small mt-2">Solo lectura: no guarda ni envía nada. El mensaje solo se copia o se precarga en WhatsApp para que tú lo revises y lo envíes. La decisión final es de Rubén/equipo.</p>
+</div></div></div></div>
+
+<div class="modal fade" id="modalMensajeMasiva" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+<div class="modal-header bg-success text-white"><h5 class="modal-title fw-bold" id="tituloMensajeMasiva">💬 Mensaje al cliente</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+<div class="modal-body">
+<label class="form-label fw-bold">Vista previa editable (no se envía solo)</label>
+<textarea id="textoMensajeMasiva" class="form-control" rows="10"></textarea>
+<div class="d-flex gap-2 mt-2 flex-wrap">
+<button type="button" class="btn btn-outline-primary fw-bold" onclick="copiarMensajeMasiva()">📋 Copiar texto</button>
+<button type="button" id="btnWhatsAppMasiva" class="btn btn-success fw-bold" onclick="abrirWhatsAppMasiva()">Abrir WhatsApp con texto precargado</button>
+</div>
+<p id="avisoMensajeMasiva" class="text-muted small mt-2"></p>
+</div></div></div></div>
 </body>
 </html>
