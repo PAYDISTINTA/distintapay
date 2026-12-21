@@ -543,7 +543,7 @@
             </div>
             <div class="row g-2 mt-1">
                 <div class="col-12 col-md-4">
-                    <button class="btn btn-warning w-100 fw-bold" onclick="abrirModalGastoVisita()">🚗 Registrar gasto de visita</button>
+                    <button class="btn btn-warning w-100 fw-bold" onclick="abrirModalGastoVisita()">🚗 Registrar gasto de visita</button></div><div class="col-12 col-md-4"><button class="btn btn-primary w-100 fw-bold" onclick="abrirEvaluacionCredito()">⭐ Evaluar crédito</button>
                 </div>
             </div>
         </div>
@@ -602,9 +602,9 @@
                         </select>
                     </div>
                     <div class="col-12">
-                        <label class="form-label small fw-bold text-danger">📅 Fecha (DD/MM)</label>
-                        <input type="text" id="editPagoFecha" class="form-control border-danger fw-bold" placeholder="Ej: 21/11" maxlength="5">
-                        <small class="text-muted">Formato día/mes a 2 dígitos (ejemplo: <strong>21/11</strong> o <strong>28/11</strong>).</small>
+                        <label class="form-label small fw-bold text-danger">📅 Fecha (DD/MM/AAAA)</label>
+                        <input type="text" id="editPagoFecha" class="form-control border-danger fw-bold" placeholder="Ej: 21/11/2026" maxlength="10">
+                        <small class="text-muted">Formato día/mes/año (ejemplo: <strong>21/11/2026</strong>). Si escribes solo DD/MM se completa el año.</small>
                     </div>
                 </div>
             </div>
@@ -654,7 +654,7 @@
 <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-app.js";
     import { 
-        getFirestore, collection, addDoc, onSnapshot, doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch 
+        getFirestore, collection, addDoc, onSnapshot, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch 
     } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-firestore.js";
     import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, EmailAuthProvider, reauthenticateWithCredential, updatePassword } from "https://www.gstatic.com/firebasejs/9.6.10/firebase-auth.js";
 
@@ -739,11 +739,36 @@
         return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(cantidad);
     }
 
-    function parsearFechaTexto(fechaTexto) {
-        const partes = fechaTexto.split("/");
-        const dia = parseInt(partes[0], 10);
-        const mes = parseInt(partes[1], 10) - 1;
-        return new Date(2026, mes, dia);
+    // Fechas de abono: nuevas DD/MM/AAAA; histórico DD/MM (sin año) y
+    // DD/MM/AA se siguen leyendo. Sin año se infiere la ocurrencia más
+    // reciente (tolera hasta 7 días a futuro por el ciclo vie–jue en curso).
+    function parsearFechaTexto(fechaTexto, referencia) {
+        if (!fechaTexto) return null;
+        const txt = String(fechaTexto).trim();
+        let dia, mes, anio;
+        let m = txt.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+        if (m) { dia = +m[1]; mes = +m[2]; anio = m[3] ? (m[3].length === 2 ? 2000 + (+m[3]) : +m[3]) : null; }
+        else if ((m = txt.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) { anio = +m[1]; mes = +m[2]; dia = +m[3]; }
+        else return null;
+        const ref = referencia ? new Date(referencia) : new Date();
+        if (!anio) {
+            anio = ref.getFullYear();
+            const cand = new Date(anio, mes - 1, dia, 12);
+            const limite = new Date(ref); limite.setDate(limite.getDate() + 7);
+            if (cand > limite) anio -= 1;
+        }
+        const f = new Date(anio, mes - 1, dia, 12);
+        return (f.getFullYear() === anio && f.getMonth() === mes - 1 && f.getDate() === dia) ? f : null;
+    }
+    function fechaTextoCompleta(fecha) {
+        const f = (fecha instanceof Date) ? fecha : parsearFechaTexto(fecha);
+        if (!f) return String(fecha || "");
+        return `${String(f.getDate()).padStart(2, '0')}/${String(f.getMonth() + 1).padStart(2, '0')}/${f.getFullYear()}`;
+    }
+    // Normaliza para GUARDAR: DD/MM o DD/MM/AA -> DD/MM/AAAA; completa se respeta.
+    function normalizarFechaGuardada(fechaTexto) {
+        const f = parsearFechaTexto(fechaTexto);
+        return f ? fechaTextoCompleta(f) : String(fechaTexto || "");
     }
 
     function obtenerRangoCiclo(offsetSemanas = 0) {
@@ -965,7 +990,7 @@
 
         const cliente = clientesBD[clienteIndex];
         const h = new Date();
-        const fechaTxt = item.fecha || `${String(h.getDate()).padStart(2, '0')}/${String(h.getMonth() + 1).padStart(2, '0')}`;
+        const fechaTxt = item.fecha ? normalizarFechaGuardada(item.fecha) : fechaTextoCompleta(h);
 
         const nuevoPago = {
             abono: montoAplicar,
@@ -1151,7 +1176,7 @@
                 fCalendario.setDate(fCalendario.getDate() + diasSumar);
                 let d = String(fCalendario.getDate()).padStart(2, '0');
                 let m = String(fCalendario.getMonth() + 1).padStart(2, '0');
-                fechaExacta = `${d}/${m}`;
+                fechaExacta = `${d}/${m}/${fCalendario.getFullYear()}`;
             }
 
             let itemCliente = {
@@ -1477,7 +1502,7 @@
             styles: { fontSize: 8, cellPadding: 2, halign: 'center' },
             headStyles: { fillColor: [0, 86, 179], textColor: 255, fontStyle: 'bold' },
             columnStyles: {
-                fecha: { cellWidth: 18 },
+                fecha: { cellWidth: 24 },
                 folio: { cellWidth: 16 },
                 nombre: { halign: 'left', cellWidth: 50 },
                 articulo: { halign: 'left', cellWidth: 48 },
@@ -2005,12 +2030,13 @@
         const nuevoCargo = parseFloat(document.getElementById("editPagoCargo").value) || 0;
         const nuevoDescuento = parseFloat(document.getElementById("editPagoDescuento").value) || 0;
         const nuevoMetodo = document.getElementById("editPagoMetodo").value;
-        const nuevaFecha = document.getElementById("editPagoFecha").value.trim();
-
-        if (!/^\d{2}\/\d{2}$/.test(nuevaFecha)) {
-            alert("Ingresa una fecha válida en formato DD/MM (por ejemplo: 21/11).");
+        const fechaEditada = document.getElementById("editPagoFecha").value.trim();
+        const fechaOriginal = (cliente.historialPagos[indexPago].fecha || "").trim();
+        if (!/^\d{2}\/\d{2}(\/\d{4})?$/.test(fechaEditada) || !parsearFechaTexto(fechaEditada)) {
+            alert("Ingresa una fecha válida en formato DD/MM/AAAA (por ejemplo: 21/11/2026).");
             return;
         }
+        const nuevaFecha = (fechaEditada === fechaOriginal) ? fechaOriginal : normalizarFechaGuardada(fechaEditada);
 
         const historialActualizado = [...cliente.historialPagos];
         const registroActualizado = {
@@ -2074,10 +2100,9 @@
         let fechaTxt = "";
         if (inputFecha.value) {
             const p = inputFecha.value.split("-");
-            fechaTxt = `${p[2]}/${p[1]}`;
+            fechaTxt = `${p[2]}/${p[1]}/${p[0]}`;
         } else {
-            const h = new Date();
-            fechaTxt = `${String(h.getDate()).padStart(2, '0')}/${String(h.getMonth() + 1).padStart(2, '0')}`;
+            fechaTxt = fechaTextoCompleta(new Date());
         }
 
         const metodoFinal = (montoAbono === 0 && montoDescuento > 0) ? "Descuento" : metodoPago;
@@ -2131,7 +2156,7 @@
             responsableVisita: document.getElementById("gastoResponsable").value,
             notaVisita: document.getElementById("gastoNota").value.trim(),
             registradoPor: (auth.currentUser && auth.currentUser.email) ? auth.currentUser.email.split("@")[0] : "",
-            fecha: `${p[2]}/${p[1]}`
+            fecha: `${p[2]}/${p[1]}/${p[0]}`
         }];
         try {
             await updateDoc(doc(db, COLECCION_CLIENTES, cliente.id), { historialPagos: nuevoHistorial });
@@ -2554,7 +2579,233 @@
         pantallaAcceso.classList.add("d-none");
         iniciarEscuchas();
     });
+
+
+// Fase 2 DistintaPay — Evaluación de crédito (solo lectura, sin guardar ni enviar)
+const DIAS = {domingo:0,lunes:1,martes:2,"miércoles":3,miercoles:3,jueves:4,viernes:5,"sábado":6,sabado:6};
+const DIAS_NOMBRE=["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
+const DIAS_CORTO=["dom","lun","mar","mié","jue","vie","sáb"];
+// Ventanas de margen por día de pago (Rubén, 2026-12-20), por cierre de semana:
+// viernes -> vie/sáb/dom; sábado -> sáb/dom/lun; domingo -> dom/lun; lunes -> lun/mar;
+// martes -> mar/mié; miércoles -> solo mié; jueves -> solo jue.
+const MARGEN_POR_DIA={0:1,1:1,2:1,3:0,4:0,5:2,6:2}; // días extra tras el día programado
+function margenDias(dia){ return MARGEN_POR_DIA[dia]??0; }
+function dentroDeMargen(fecha,dia){ return ((fecha.getDay()-dia)%7+7)%7<=margenDias(dia); }
+function textoDiaPago(dia){ if(dia===undefined) return "Día de pago: sin asignar";
+  const m=margenDias(dia);
+  return m===0?`Día de pago: ${DIAS_NOMBRE[dia]} (margen solo ${DIAS_CORTO[dia]})`
+    :`Día de pago: ${DIAS_NOMBRE[dia]} (margen ${DIAS_CORTO[dia]}–${DIAS_CORTO[(dia+m)%7]})`; }
+const num = v => parseFloat(v) || 0;
+const norm = s => String(s||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+// Fechas reales de la app: abonos "DD/MM" sin año (captura y edición), a veces
+// "DD/MM/AA" o "DD/MM/AAAA"; fechaAlta ISO. Todo a mediodía local, sin
+// desplazamiento por zona horaria: en ISO se toma la fecha literal.
+function fechaLocal(y,m,d){ const dt=new Date(y,m-1,d,12,0,0,0);
+  return (dt.getFullYear()===y&&dt.getMonth()===m-1&&dt.getDate()===d)?dt:null; }
+function parseFecha(f, referencia){
+  if(!f) return null;
+  if(f instanceof Date) return isNaN(f)?null:fechaLocal(f.getFullYear(),f.getMonth()+1,f.getDate());
+  if(typeof f==="object"){ // Firestore Timestamp
+    if(typeof f.toDate==="function") return parseFecha(f.toDate(),referencia);
+    const seg=f.seconds??f._seconds;
+    if(seg!==undefined){ const dt=new Date(seg*1000); return fechaLocal(dt.getFullYear(),dt.getMonth()+1,dt.getDate()); }
+    return null; }
+  if(typeof f==="number"){ const dt=new Date(f); return isNaN(dt)?null:fechaLocal(dt.getFullYear(),dt.getMonth()+1,dt.getDate()); }
+  const s=String(f).trim(); let m;
+  if(m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)) return fechaLocal(+m[1],+m[2],+m[3]);
+  if(m=s.match(/^(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?/)){
+    const d=+m[1], mes=+m[2];
+    if(m[3]){ let y=+m[3]; if(y<100) y+=2000; return fechaLocal(y,mes,d); }
+    // DD/MM sin año: ocurrencia más reciente no posterior a la referencia
+    const ref=referencia instanceof Date&&!isNaN(referencia)?referencia:new Date();
+    let dt=fechaLocal(ref.getFullYear(),mes,d);
+    if(dt&&dt>ref) dt=fechaLocal(ref.getFullYear()-1,mes,d);
+    return dt; }
+  const dt=new Date(s); return isNaN(dt)?null:fechaLocal(dt.getFullYear(),dt.getMonth()+1,dt.getDate());
+}
+// Historial en orden cronológico: inferir el año de "DD/MM" caminando hacia
+// atrás desde hoy, para cruces de año (ej. dic -> ene) sin fechar pagos a futuro.
+function parseFechasPagos(pagos, hoy){
+  const fechas=new Array(pagos.length).fill(null);
+  let limite=hoy instanceof Date&&!isNaN(hoy)?new Date(hoy):new Date();
+  for(let i=pagos.length-1;i>=0;i--){
+    const f=parseFecha(pagos[i]&&pagos[i].fecha, limite);
+    fechas[i]=f;
+    if(f&&f<limite) limite=f;
+  }
+  return fechas.filter(Boolean).sort((a,b)=>a-b);
+}
+function esEfectivo(c){ return /prestamo|efectivo/.test(norm(c.categoria)) || /prestamo/.test(norm(c.articulo)); }
+function metricas(c, hoy){
+  const pagos=(c.historialPagos||[]).filter(p=>num(p.abono)>0);
+  const pagado=pagos.reduce((s,p)=>s+num(p.abono),0);
+  const cargosHistorial=(c.historialPagos||[]).reduce((s,p)=>s+Math.max(0,num(p.cargo)),0); // solo cargos reales aplicados
+  const cargoAtrasoInicial=num(c.cargoAtrasoInicial); // informativo: el estado de cuenta NO lo suma al saldo
+  const cargos=cargosHistorial; // cargoAtrasoInicial es solo informativo configurado: no aplicado, no penaliza ni se muestra como registrado
+  const descuentos=(c.historialPagos||[]).reduce((s,p)=>s+num(p.descuento),0);
+  const precio=num(c.precio);
+  // Saldo EXACTO del estado de cuenta: precio + cargos del historial - abonos - descuentos
+  const saldo=precio+cargosHistorial-pagado-descuentos;
+  const fechas=parseFechasPagos(pagos,hoy);
+  const primer=fechas[0]||parseFecha(c.fechaAlta,hoy), ultimo=fechas[fechas.length-1]||null;
+  const semanas=primer?Math.max(0,Math.floor((hoy-primer)/(7*864e5))+1):0;
+  const dia=DIAS[norm(c.diaCobro)];
+  const periodoDias=c.periodo&&/quincen/i.test(c.periodo)?14:7;
+  // Esperados con margen: un vencimiento solo cuenta como esperado/atrasado cuando
+  // ya pasó la ventana de su día. Ej. vence sábado: sáb/dom/lun en margen, martes atraso;
+  // vence miércoles o jueves: al día siguiente ya puede marcar atraso.
+  let esperados;
+  if(dia!==undefined&&primer){
+    const ancla=new Date(primer); ancla.setHours(12,0,0,0);
+    ancla.setDate(ancla.getDate()-(((ancla.getDay()-dia)%7+7)%7)); // día programado de la semana del primer pago/alta
+    const limite=new Date(hoy); limite.setHours(12,0,0,0); limite.setDate(limite.getDate()-((dia===undefined?0:margenDias(dia))+1));
+    esperados=limite<ancla?0:Math.floor((limite-ancla)/(periodoDias*864e5))+1;
+  } else {
+    esperados=periodoDias===14?Math.ceil(semanas/2):semanas;
+  }
+  const puntuales=(dia===undefined||!fechas.length)?null:fechas.filter(d=>dentroDeMargen(d,dia)).length;
+  const cuota=num(c.abonoSemanal);
+  const atrasoVigente=cuota>0 && saldo>0 && esperados>0 && pagado < esperados*cuota - cuota*0.5;
+  return {folio:c.folioCiclo||c.folio,precio,pagado,saldo,cargos,cargosHistorial,cargoAtrasoInicial,descuentos,pagos:pagos.length,primer,ultimo,semanas,esperados,
+    pct:precio?(precio-saldo)/precio*100:0, puntuales, fechasValidas:fechas.length, cuota, atrasoVigente, efectivo:esEfectivo(c), articulo:c.articulo||"",
+    diaPago:dia===undefined?null:DIAS_NOMBRE[dia], margenDias:dia===undefined?null:margenDias(dia), textoDiaPago:textoDiaPago(dia)};
+}
+function evaluarCredito(cuentas, historial, hoy=new Date(), solicitud="articulo"){
+  const activas=cuentas.filter(c=>c.estadoCredito!=="archivado");
+  const ms=activas.map(c=>metricas(c,hoy));
+  const principal=ms.slice().sort((a,b)=>b.pct-a.pct)[0]||null;
+  const peor=ms.slice().sort((a,b)=>(b.atrasoVigente-a.atrasoVigente)||(a.pct-b.pct))[0]||null;
+  const exposicion=ms.reduce((s,m)=>s+m.saldo,0);
+  const cargos=ms.reduce((s,m)=>s+m.cargos,0);
+  const pagos=ms.reduce((s,m)=>s+m.pagos,0), esperados=ms.reduce((s,m)=>s+m.esperados,0);
+  const punt=ms.filter(m=>m.puntuales!==null);
+  const puntualidad=punt.length? punt.reduce((s,m)=>s+m.puntuales,0)/Math.max(1,punt.reduce((s,m)=>s+(m.fechasValidas||0),0)) : 0.7;
+  const cumplimiento=esperados?Math.min(1,pagos/esperados):0.7;
+  const avance=principal?principal.pct/100:0;
+  const antiguedad=principal?Math.min(1,principal.semanas/26):0;
+  const hist=(historial||[]).length;
+  const partes={
+    "Puntualidad según su día (con margen)":Math.round(30*puntualidad),
+    "Pagos vs. esperados":Math.round(20*cumplimiento),
+    "Avance del crédito":Math.round(25*Math.min(1,avance)),
+    "Sin atrasos ni cargos":cargos>0?Math.max(0,15-Math.ceil(cargos/290)*5):15,
+    "Antigüedad e historial":Math.round(10*Math.min(1,antiguedad+hist*0.2))};
+  let score=Object.values(partes).reduce((a,b)=>a+b,0);
+  if(peor&&peor.atrasoVigente) score=Math.min(score,54);
+  const razones=[]; let decision, falta=null, reevaluar=null;
+  const buenHistorial=!ms.some(m=>m.atrasoVigente)&&score>=70;
+  if(!principal){ decision="Sin cuenta activa para evaluar"; }
+  else if(peor.atrasoVigente){ decision="⏳ ESPERAR — atraso vigente";
+    razones.push(`La cuenta ${peor.folio} va atrasada; es el candado aunque las demás vayan bien.`);
+    falta=Math.max(0,peor.esperados*peor.cuota-peor.pagado); reevaluar="al regularizar y completar 4 pagos puntuales"; }
+  else if(principal.saldo<=principal.precio*0.20&&buenHistorial){ decision="✅ RENOVAR / REACTIVAR";
+    razones.push(`Saldo ${principal.saldo.toFixed(0)} ≤ 20% y buen historial.`); }
+  else if(principal.pct>60&&buenHistorial){
+    if(principal.efectivo&&solicitud==="efectivo"){ decision="✅ INCREMENTO DE PRÉSTAMO (no segundo efectivo)";
+      razones.push("Efectivo no recibe segundo efectivo; solo incremento según evaluación."); }
+    else { decision="✅ SÍ APLICA PARA SEGUNDO CRÉDITO";
+      razones.push(principal.efectivo?"Efectivo sí puede recibir artículo.":"Artículo sí puede recibir segundo artículo."); }
+    razones.push(`Avance ${principal.pct.toFixed(1)}% > 60%, sin atrasos.`); }
+  else { decision="⏳ ESPERAR — avance insuficiente";
+    falta=Math.max(0,principal.precio*0.60-(principal.precio-principal.saldo))+1;
+    const sem=principal.cuota?Math.ceil(falta/principal.cuota):null;
+    reevaluar=sem?`en ~${sem} semanas pagando igual`:"al cruzar 60% pagado";
+    razones.push(`Lleva ${principal.pct.toFixed(1)}% pagado; para segundo crédito necesita pasar del 60%.`); }
+  if(ms.length>1) razones.push(`Barrido: ${ms.length} cuentas activas, exposición total $${exposicion.toLocaleString("es-MX")}.`);
+  if(hist) razones.push(`Historial archivado: ${hist} crédito(s) anterior(es) contados.`);
+  if(cargos>0) razones.push(`Cargos reales aplicados en historial: $${cargos.toLocaleString("es-MX")}.`);
+  const cargoInfo=ms.reduce((s,m)=>s+(m.cargoAtrasoInicial||0),0);
+  if(cargoInfo>0&&cargos===0) razones.push(`Cargo por atraso configurado (informativo, no aplicado): $${cargoInfo.toLocaleString("es-MX")}.`);
+  return {score,decision,razones,partes,cuentas:ms,exposicion,falta,reevaluar,historial:hist};
+}
+
+
+// Emparejamiento estricto de cuentas del mismo cliente (corrección 2026-12-20):
+// campos vacíos/inválidos nunca emparejan; se exige teléfono válido Y nombre coincidente/similar,
+// o un identificador de cliente compartido. Ante duda, solo la cuenta consultada.
+function telNorm(v){ const d=String(v||"").replace(/\D/g,"").slice(-10);
+  if(d.length!==10) return "";
+  if(/^(\d)\1{9}$/.test(d)||d==="1234567890"||d==="0123456789") return "";
+  return d; }
+function nombreNorm(v){ return norm(v).replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim(); }
+function nombreSimilar(a,b){ const na=nombreNorm(a), nb=nombreNorm(b);
+  if(!na||!nb) return false;
+  if(na===nb) return true;
+  const ta=na.split(" "), tb=nb.split(" ");
+  if(ta.length<2||tb.length<2) return false;
+  const sa=new Set(ta), sb=new Set(tb);
+  const comunes=[...sa].filter(t=>sb.has(t)).length;
+  const union=new Set([...sa,...sb]).size;
+  // Similar solo si comparten casi todos los tokens (orden distinto o un apellido omitido)
+  const menor=sa.size<=sb.size?sa:sb, mayor=sa.size<=sb.size?sb:sa;
+  const subconjunto=[...menor].every(t=>mayor.has(t));
+  return ta[0]===tb[0] && comunes>=2 && (subconjunto || comunes/union>=0.75);
+}
+function idClienteDe(c){ const id=String((c&&(c.clienteId||c.idCliente||c.cliente_id))||"").trim(); return id; }
+function esMismoCliente(consultado, otro){
+  if(!consultado||!otro) return false;
+  const idA=idClienteDe(consultado), idB=idClienteDe(otro);
+  if(idA&&idB&&idA===idB) return true;
+  const telA=telNorm(consultado.telefono), telB=telNorm(otro.telefono);
+  if(!telA||!telB||telA!==telB) return false;
+  return nombreSimilar(consultado.nombre, otro.nombre);
+}
+function seleccionarCuentasMismoCliente(consultado, cuentas){
+  const lista=Array.isArray(cuentas)?cuentas:[];
+  const seleccionadas=[], avisos=[];
+  let excluidasTelefono=0, excluidasNombre=0;
+  for(const c of lista){
+    const esConsultada = c===consultado || (consultado&&c&&consultado.id&&c.id&&consultado.id===c.id);
+    if(esConsultada){ if(!seleccionadas.includes(c)) seleccionadas.push(c); continue; }
+    if(esMismoCliente(consultado,c)){ seleccionadas.push(c); continue; }
+    const telA=telNorm(consultado&&consultado.telefono), telB=telNorm(c&&c.telefono);
+    if(telA&&telB&&telA===telB) excluidasTelefono++;
+    else if(nombreSimilar(consultado&&consultado.nombre,c&&c.nombre)) excluidasNombre++;
+  }
+  if(!seleccionadas.length&&consultado) seleccionadas.push(consultado);
+  if(!telNorm(consultado&&consultado.telefono)||!nombreNorm(consultado&&consultado.nombre))
+    avisos.push("⚠️ Datos incompletos (teléfono válido y nombre) en la cuenta consultada: se evaluó solo esta cuenta, sin barrido.");
+  if(excluidasTelefono) avisos.push(`⚠️ ${excluidasTelefono} cuenta(s) comparten teléfono pero el nombre no coincide: no se incluyeron.`);
+  if(excluidasNombre) avisos.push(`⚠️ ${excluidasNombre} cuenta(s) tienen nombre similar pero teléfono distinto o vacío: no se incluyeron.`);
+  return {cuentas:seleccionadas, avisos};
+}
+
+async function abrirEvaluacionCredito(soloRecalcular){
+  const cliente=clientesBD[clienteSeleccionadoIndex]; if(!cliente) return;
+  const barrido=seleccionarCuentasMismoCliente(cliente,clientesBD);
+  const cuentas=barrido.cuentas;
+  let historial=[];
+  try{ const snap=await getDocs(collection(db,COLECCION_HISTORIAL));
+    historial=snap.docs.map(d=>d.data()).filter(x=>esMismoCliente(cliente,x.datos||x)); }catch(e){}
+  const sol=document.getElementById("evalSolicitud").value;
+  const r=evaluarCredito(cuentas,historial,new Date(),sol);
+  const dinero=n=>"$"+Math.round(n).toLocaleString("es-MX");
+  document.getElementById("evalResultado").innerHTML=
+   `<div class="text-center"><div style="font-size:44px;font-weight:800">${r.score}<small class="text-muted" style="font-size:18px">/100</small></div>
+    <div class="progress mb-2"><div class="progress-bar" style="width:${r.score}%"></div></div>
+    <div class="alert ${r.decision.startsWith("✅")?"alert-success":"alert-warning"} fw-bold">${r.decision}</div></div>`+
+   r.cuentas.map(c=>`<div class="d-flex justify-content-between border-bottom py-1"><span>${c.folio} · ${c.articulo}<br><small class="text-muted">${c.textoDiaPago}</small></span><b>${c.pct.toFixed(1)}% pagado · saldo ${dinero(c.saldo)}${c.atrasoVigente?" · ⚠️ atrasada":""}</b></div>`).join("")+
+   `<div class="d-flex justify-content-between border-bottom py-1"><span>Cuentas activas / exposición</span><b>${r.cuentas.length} · ${dinero(r.exposicion)}</b></div>`+
+   Object.entries(r.partes).map(([k,v])=>`<div class="d-flex justify-content-between border-bottom py-1"><span>${k}</span><b>${v}</b></div>`).join("")+
+   `<ul class="mt-2">${r.razones.map(x=>`<li>${x}</li>`).join("")}</ul>`+
+   (barrido.avisos.length?`<div class="alert alert-warning py-2">${barrido.avisos.join("<br>")}</div>`:"")+
+   (r.falta?`<p><b>Cuánto falta:</b> ${dinero(r.falta)} · <b>Reevaluar:</b> ${r.reevaluar}</p>`:"");
+  if(!soloRecalcular) new bootstrap.Modal(document.getElementById("modalEvaluacion")).show();
+}
+window.abrirEvaluacionCredito=abrirEvaluacionCredito;
+
+
 </script>
 
+
+<div class="modal fade" id="modalEvaluacion" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+<div class="modal-header bg-primary text-white"><h5 class="modal-title fw-bold">⭐ Evaluar crédito</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+<div class="modal-body">
+<label class="form-label fw-bold">¿Qué solicita el cliente?</label>
+<select id="evalSolicitud" class="form-select mb-3" onchange="abrirEvaluacionCredito(true)">
+<option value="articulo">Artículo</option><option value="efectivo">Préstamo en efectivo</option></select>
+<div id="evalResultado"></div>
+<p class="text-muted small mt-2">Solo lectura: no guarda ni envía nada. La decisión final es de Rubén/equipo.</p>
+</div></div></div></div>
 </body>
 </html>
