@@ -185,6 +185,11 @@
                     ⚠️ 5. Revisión IA <span class="badge bg-danger ms-1 d-none" id="badgePendientesIA">0</span>
                 </button>
             </li>
+            <li class="nav-item flex-fill text-center" role="presentation">
+                <button class="nav-link w-100" id="tab-masiva-btn" data-bs-toggle="pill" data-bs-target="#modulo-masiva" type="button" role="tab">
+                    ⭐ 6. Evaluación masiva
+                </button>
+            </li>
         </ul>
 
         <!-- CONTENIDO DE LOS MÓDULOS -->
@@ -489,6 +494,53 @@
                             No hay comprobantes pendientes de revisión manual en este momento. Todos los pagos válidos se procesan automáticamente.
                         </div>
                     </div>
+                </div>
+            </div>
+
+
+            <!-- MÓDULO 6: EVALUACIÓN MASIVA (solo lectura) -->
+            <div class="tab-pane fade" id="modulo-masiva" role="tabpanel">
+                <div class="card card-modulo p-4 border-start border-warning border-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 border-bottom pb-3">
+                        <div>
+                            <h4 class="fw-bold text-dark mb-0">⭐ Evaluación masiva de crédito</h4>
+                            <small class="text-muted">Un botón barre todas las cuentas activas, agrupa por cliente y clasifica la mejor acción para contactar. Solo lectura: no guarda ni envía nada.</small>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 no-print flex-wrap">
+                            <button id="btnEvaluacionMasiva" class="btn btn-warning fw-bold shadow-sm" onclick="ejecutarEvaluacionMasiva()">⭐ Ejecutar barrido</button>
+                            <button class="btn btn-outline-success btn-sm fw-bold shadow-sm" onclick="exportarMasivaCSV()">📥 Exportar CSV</button>
+                        </div>
+                    </div>
+                    <div id="resumenMasiva" class="mb-2"></div>
+                    <div class="row g-2 mb-2 no-print">
+                        <div class="col-md-4"><select id="filtroMasiva" class="form-select" onchange="renderEvaluacionMasiva()">
+                            <option value="todas">Todas las decisiones</option>
+                            <option value="incremento">✅ Incremento préstamo</option>
+                            <option value="liquidar_renovar">✅ Liquidar y renovar (sin incremento)</option>
+                            <option value="renovar">✅ Renovar / reactivar</option>
+                            <option value="segundo">✅ Segundo crédito</option>
+                            <option value="esperar">⏳ Esperar</option>
+                            <option value="atraso">⚠️ Atraso vigente</option>
+                        </select></div>
+                        <div class="col-md-4"><input id="buscarMasiva" class="form-control" placeholder="Buscar folio, nombre o teléfono…" oninput="renderEvaluacionMasiva()"></div>
+                        <div class="col-md-4"><select id="ordenMasiva" class="form-select" onchange="renderEvaluacionMasiva()">
+                            <option value="accion">Orden: mejor acción primero</option>
+                            <option value="score">Orden: calificación mayor</option>
+                            <option value="falta">Orden: cuánto falta menor</option>
+                            <option value="exposicion">Orden: exposición mayor</option>
+                            <option value="folio">Orden: folio</option>
+                        </select></div>
+                    </div>
+                    <p id="estadoMasiva" class="small text-muted">Aprieta «Ejecutar barrido» para evaluar todas las cuentas.</p>
+                    <div class="table-responsive" style="max-height:640px;overflow:auto">
+                        <table class="table table-bordered table-striped align-middle mb-0 text-center">
+                            <thead class="table-warning text-dark" style="position:sticky;top:0">
+                                <tr><th>FOLIO(S)</th><th class="text-start">CLIENTE</th><th>DECISIÓN / ACCIÓN</th><th>CALIF.</th><th>EXPOSICIÓN</th><th>CUÁNTO FALTA</th><th>CONTACTO</th></tr>
+                            </thead>
+                            <tbody id="cuerpoTablaMasiva"></tbody>
+                        </table>
+                    </div>
+                    <p class="text-muted small mt-2">Políticas: segundo crédito &gt;70% pagado · renovar saldo ≤20% · incremento efectivo saldo ≤20% y muy puntual · renovar liquidando sin incremento &gt;70% · artículo alto costo con revisión previa al capturar precio/plazo en la evaluación individual. La peor cuenta manda. Decisión final: Rubén/equipo.</p>
                 </div>
             </div>
 
@@ -3004,6 +3056,212 @@ async function abrirEvaluacionCredito(soloRecalcular){
 window.abrirEvaluacionCredito=abrirEvaluacionCredito;
 
 
+
+// Evaluación masiva DistintaPay (Rubén, 2026-12-20): un botón barre todas las
+// cuentas activas, agrupa por cliente con el barrido estricto existente
+// (teléfono válido + nombre coincidente/similar, o clienteId; campos vacíos
+// nunca emparejan) y clasifica la mejor acción para contactar.
+// Políticas vigentes: segundo crédito >70% pagado; renovar/reactivar saldo
+// ≤20%; incremento efectivo solo saldo ≤20% y muy puntual; renovar efectivo
+// liquidando saldo sin incremento con avance >70%; artículo alto costo con
+// revisión previa (se captura precio/plazo en la evaluación individual).
+// Solo lectura: no guarda ni envía nada; el mensaje es vista previa editable.
+let _evMasivaDeps=null;
+if(typeof module!=="undefined"&&typeof require==="function"){
+  try{ _evMasivaDeps={...require("../distintapay-fase2-evaluacion/evaluacion.js"),
+                      ...require("../distintapay-fase3-mensaje/mensaje.js")}; }catch(e){}
+}
+function _dep(nombre){ const locales={evaluarCredito,esMismoCliente};
+  return (_evMasivaDeps&&_evMasivaDeps[nombre])||locales[nombre]; }
+
+const CATEGORIAS_MASIVA={
+  incremento:{etiqueta:"✅ Incremento préstamo",orden:1},
+  liquidar_renovar:{etiqueta:"✅ Liquidar y renovar (sin incremento)",orden:2},
+  renovar:{etiqueta:"✅ Renovar / reactivar",orden:3},
+  segundo:{etiqueta:"✅ Segundo crédito",orden:4},
+  esperar:{etiqueta:"⏳ Esperar",orden:5},
+  atraso:{etiqueta:"⚠️ Atraso vigente",orden:6}
+};
+
+// Agrupa cuentas activas por cliente (union-find con esMismoCliente estricto).
+function agruparClientesMasiva(cuentas){
+  const esMismo=_dep("esMismoCliente");
+  const activas=(cuentas||[]).filter(c=>c&&c.estadoCredito!=="archivado");
+  const padre=activas.map((_,i)=>i);
+  const raiz=i=>{ while(padre[i]!==i){ padre[i]=padre[padre[i]]; i=padre[i]; } return i; };
+  for(let i=0;i<activas.length;i++) for(let j=i+1;j<activas.length;j++)
+    if(esMismo(activas[i],activas[j])){ const a=raiz(i),b=raiz(j); if(a!==b) padre[b]=a; }
+  const grupos=new Map();
+  activas.forEach((c,i)=>{ const r=raiz(i); if(!grupos.has(r)) grupos.set(r,[]); grupos.get(r).push(c); });
+  return [...grupos.values()];
+}
+
+// Clasifica un grupo: evalúa artículo y (si hay efectivo) efectivo, y elige
+// la mejor acción de contacto. La peor cuenta manda: atraso bloquea todo.
+function clasificarGrupoMasiva(cuentasGrupo,historial,hoy){
+  const evaluar=_dep("evaluarCredito");
+  const rArt=evaluar(cuentasGrupo,historial,hoy,"articulo",{});
+  const hayEfectivo=rArt.cuentas.some(c=>c.efectivo);
+  const rEfe=hayEfectivo?evaluar(cuentasGrupo,historial,hoy,"efectivo",{}):null;
+  let categoria,solicitud,resultado;
+  if(rArt.cuentas.some(c=>c.atrasoVigente)){ categoria="atraso"; solicitud="articulo"; resultado=rArt; }
+  else if(rEfe&&rEfe.decision.includes("INCREMENTO")){ categoria="incremento"; solicitud="efectivo"; resultado=rEfe; }
+  else if(rEfe&&rEfe.decision.includes("RENOVAR EFECTIVO LIQUIDANDO")){ categoria="liquidar_renovar"; solicitud="efectivo"; resultado=rEfe; }
+  else if(rArt.decision.includes("RENOVAR")){ categoria="renovar"; solicitud="articulo"; resultado=rArt; }
+  else if(rArt.decision.includes("SEGUNDO CRÉDITO")){ categoria="segundo"; solicitud="articulo"; resultado=rArt; }
+  else{
+    categoria="esperar";
+    // Para esperar se muestra la ruta más cercana (menor cuánto falta).
+    const candidatos=[{r:rArt,s:"articulo"}]; if(rEfe) candidatos.push({r:rEfe,s:"efectivo"});
+    candidatos.sort((a,b)=>(a.r.falta==null?Infinity:a.r.falta)-(b.r.falta==null?Infinity:b.r.falta));
+    resultado=candidatos[0].r; solicitud=candidatos[0].s;
+  }
+  const rep=cuentasGrupo[0]||{};
+  return {
+    cliente:rep, nombre:rep.nombre||"", telefono:rep.telefono||"",
+    folios:resultado.cuentas.map(c=>c.folio),
+    cuentas:resultado.cuentas, numCuentas:resultado.cuentas.length,
+    categoria, etiqueta:CATEGORIAS_MASIVA[categoria].etiqueta,
+    orden:CATEGORIAS_MASIVA[categoria].orden,
+    decision:resultado.decision, score:resultado.score,
+    exposicion:resultado.exposicion, falta:resultado.falta,
+    reevaluar:resultado.reevaluar, razones:resultado.razones,
+    solicitud, resultado
+  };
+}
+
+function evaluarMasiva(cuentas,historial,hoy){
+  const esMismo=_dep("esMismoCliente");
+  const fecha=hoy||new Date();
+  const hist=historial||[];
+  return agruparClientesMasiva(cuentas).map(grupo=>{
+    const rep=grupo[0];
+    const histCliente=hist.filter(x=>esMismo(rep,(x&&x.datos)||x));
+    return clasificarGrupoMasiva(grupo,histCliente,fecha);
+  }).sort((a,b)=>a.orden-b.orden||b.score-a.score);
+}
+
+function filtrarMasiva(filas,filtro,busqueda){
+  const q=String(busqueda||"").toLowerCase().trim();
+  return (filas||[]).filter(f=>
+    (!filtro||filtro==="todas"||f.categoria===filtro) &&
+    (!q||(f.nombre+" "+f.folios.join(" ")+" "+f.telefono).toLowerCase().includes(q)));
+}
+function ordenarMasiva(filas,criterio){
+  const copia=(filas||[]).slice();
+  if(criterio==="score") copia.sort((a,b)=>b.score-a.score);
+  else if(criterio==="falta") copia.sort((a,b)=>(a.falta==null?Infinity:a.falta)-(b.falta==null?Infinity:b.falta));
+  else if(criterio==="exposicion") copia.sort((a,b)=>b.exposicion-a.exposicion);
+  else if(criterio==="folio") copia.sort((a,b)=>String(a.folios[0]).localeCompare(String(b.folios[0]),"es",{numeric:true}));
+  else copia.sort((a,b)=>a.orden-b.orden||b.score-a.score);
+  return copia;
+}
+function csvMasiva(filas){
+  const esc=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"';
+  const lineas=[["Folio(s)","Nombre","Telefono","Cuentas activas","Categoria","Decision","Calificacion","Exposicion","Cuanto falta","Reevaluar"].join(",")];
+  for(const f of filas||[]) lineas.push([f.folios.join(" / "),f.nombre,f.telefono,f.numCuentas,
+    f.etiqueta,f.decision,f.score,Math.round(f.exposicion),
+    f.falta==null?"":Math.round(f.falta),f.reevaluar||""].map(esc).join(","));
+  return "\ufeff"+lineas.join("\r\n");
+}
+if(typeof module!=="undefined") module.exports={agruparClientesMasiva,clasificarGrupoMasiva,
+  evaluarMasiva,filtrarMasiva,ordenarMasiva,csvMasiva,CATEGORIAS_MASIVA};
+
+
+// ---- Módulo 6: Evaluación masiva (solo lectura, nunca envío automático) ----
+let filasMasiva=[], filaMasivaActual=null;
+function escMasiva(v){ return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+async function ejecutarEvaluacionMasiva(){
+  const btn=document.getElementById("btnEvaluacionMasiva");
+  const estado=document.getElementById("estadoMasiva");
+  if(btn) btn.disabled=true;
+  if(estado) estado.textContent="Barriendo todas las cuentas activas y evaluando por cliente…";
+  let historial=[];
+  try{ const snap=await getDocs(collection(db,COLECCION_HISTORIAL));
+    historial=snap.docs.map(d=>d.data()); }catch(e){}
+  filasMasiva=evaluarMasiva(clientesBD,historial,new Date());
+  if(btn) btn.disabled=false;
+  renderEvaluacionMasiva();
+}
+window.ejecutarEvaluacionMasiva=ejecutarEvaluacionMasiva;
+function filasMasivaVisibles(){
+  const filtro=(document.getElementById("filtroMasiva")||{}).value||"todas";
+  const busqueda=(document.getElementById("buscarMasiva")||{}).value||"";
+  const orden=(document.getElementById("ordenMasiva")||{}).value||"accion";
+  return ordenarMasiva(filtrarMasiva(filasMasiva,filtro,busqueda),orden);
+}
+function renderEvaluacionMasiva(){
+  const dinero=n=>"$"+Math.round(n||0).toLocaleString("es-MX");
+  const conteo={}; filasMasiva.forEach(f=>conteo[f.categoria]=(conteo[f.categoria]||0)+1);
+  const resumen=document.getElementById("resumenMasiva");
+  if(resumen) resumen.innerHTML=filasMasiva.length
+    ? `<span class="badge bg-dark fs-6 me-1">👥 ${filasMasiva.length} clientes</span>`+
+      Object.entries(CATEGORIAS_MASIVA).filter(([k])=>conteo[k])
+        .map(([k,v])=>`<span class="badge ${k==="atraso"?"bg-danger":k==="esperar"?"bg-warning text-dark":"bg-success"} fs-6 me-1">${v.etiqueta}: ${conteo[k]}</span>`).join("")
+    : "";
+  const estado=document.getElementById("estadoMasiva");
+  const visibles=filasMasivaVisibles();
+  if(estado) estado.textContent=filasMasiva.length
+    ? `Mostrando ${visibles.length} de ${filasMasiva.length} clientes. Solo lectura: no se guardó ni se envió nada.`
+    : "Aprieta «Ejecutar barrido» para evaluar todas las cuentas.";
+  const cuerpo=document.getElementById("cuerpoTablaMasiva");
+  if(!cuerpo) return;
+  cuerpo.innerHTML=visibles.map(f=>{
+    const idx=filasMasiva.indexOf(f);
+    const color=f.categoria==="atraso"?"danger":f.categoria==="esperar"?"warning":"success";
+    return `<tr>
+      <td class="fw-bold">${escMasiva(f.folios.join(" / "))}</td>
+      <td class="text-start">${escMasiva(f.nombre)}<br><small class="text-muted">${escMasiva(f.telefono||"sin teléfono")} · ${f.numCuentas} cuenta(s)</small></td>
+      <td><span class="badge bg-${color} ${color==="warning"?"text-dark":""}">${escMasiva(f.etiqueta)}</span><br><small>${escMasiva(f.decision)}</small></td>
+      <td class="fw-bold fs-5">${f.score}<small class="text-muted">/100</small></td>
+      <td>${dinero(f.exposicion)}</td>
+      <td>${f.falta?dinero(f.falta)+"<br><small class='text-muted'>"+escMasiva(f.reevaluar||"")+"</small>":"—"}</td>
+      <td><button type="button" class="btn btn-success btn-sm fw-bold" onclick="mensajeMasiva(${idx})">💬 Mensaje</button></td>
+    </tr>`;
+  }).join("")||`<tr><td colspan="7" class="text-muted py-3">Sin clientes para este filtro.</td></tr>`;
+}
+window.renderEvaluacionMasiva=renderEvaluacionMasiva;
+function mensajeMasiva(idx){
+  const f=filasMasiva[idx]; if(!f) return;
+  filaMasivaActual=f;
+  document.getElementById("tituloMensajeMasiva").textContent=
+    `💬 Mensaje — ${f.folios.join(" / ")} · ${f.nombre}`;
+  const area=document.getElementById("textoMensajeMasiva");
+  area.value=generarMensajeEvaluacion(f.cliente,f.resultado,f.solicitud);
+  const tel=telNorm(f.telefono);
+  const btn=document.getElementById("btnWhatsAppMasiva");
+  const aviso=document.getElementById("avisoMensajeMasiva");
+  btn.disabled=!tel;
+  aviso.textContent=tel
+    ? "Vista previa editable: al abrir WhatsApp solo se precarga el texto; tú revisas y presionas enviar. Nunca se envía solo."
+    : "⚠️ Sin teléfono válido de 10 dígitos: puedes copiar el texto, pero no abrir WhatsApp.";
+  new bootstrap.Modal(document.getElementById("modalMensajeMasiva")).show();
+}
+window.mensajeMasiva=mensajeMasiva;
+async function copiarMensajeMasiva(){
+  const area=document.getElementById("textoMensajeMasiva");
+  const aviso=document.getElementById("avisoMensajeMasiva");
+  try{ await navigator.clipboard.writeText(area.value); }
+  catch(e){ area.select(); document.execCommand("copy"); }
+  aviso.textContent="✅ Texto copiado. Pégalo donde lo necesites; no se envió nada.";
+}
+window.copiarMensajeMasiva=copiarMensajeMasiva;
+function abrirWhatsAppMasiva(){
+  if(!filaMasivaActual) return;
+  const url=urlWhatsAppMensaje(filaMasivaActual.telefono,
+    document.getElementById("textoMensajeMasiva").value);
+  if(url) window.open(url,"_blank");
+}
+window.abrirWhatsAppMasiva=abrirWhatsAppMasiva;
+function exportarMasivaCSV(){
+  const blob=new Blob([csvMasiva(filasMasivaVisibles())],{type:"text/csv;charset=utf-8"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download="evaluacion-masiva-"+new Date().toISOString().slice(0,10)+".csv";
+  a.click(); URL.revokeObjectURL(a.href);
+}
+window.exportarMasivaCSV=exportarMasivaCSV;
+
 </script>
 
 
@@ -3020,6 +3278,18 @@ window.abrirEvaluacionCredito=abrirEvaluacionCredito;
 </div>
 <div id="evalResultado"></div>
 <p class="text-muted small mt-2">Solo lectura: no guarda ni envía nada. El mensaje solo se copia o se precarga en WhatsApp para que tú lo revises y lo envíes. La decisión final es de Rubén/equipo.</p>
+</div></div></div></div>
+
+<div class="modal fade" id="modalMensajeMasiva" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+<div class="modal-header bg-success text-white"><h5 class="modal-title fw-bold" id="tituloMensajeMasiva">💬 Mensaje al cliente</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div>
+<div class="modal-body">
+<label class="form-label fw-bold">Vista previa editable (no se envía solo)</label>
+<textarea id="textoMensajeMasiva" class="form-control" rows="10"></textarea>
+<div class="d-flex gap-2 mt-2 flex-wrap">
+<button type="button" class="btn btn-outline-primary fw-bold" onclick="copiarMensajeMasiva()">📋 Copiar texto</button>
+<button type="button" id="btnWhatsAppMasiva" class="btn btn-success fw-bold" onclick="abrirWhatsAppMasiva()">Abrir WhatsApp con texto precargado</button>
+</div>
+<p id="avisoMensajeMasiva" class="text-muted small mt-2"></p>
 </div></div></div></div>
 </body>
 </html>
