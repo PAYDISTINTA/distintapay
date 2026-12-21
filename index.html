@@ -58,6 +58,20 @@
         .barra-progreso-lg { height: 24px; border-radius: 12px; font-weight: bold; font-size: 0.9rem; }
         .fila-liquidacion { cursor: pointer; transition: background-color 0.2s; }
         .fila-liquidacion:hover { background-color: #f1f7ff; }
+        /* Módulo 4: acciones en una sola línea */
+        .tabla-liquidacion { table-layout: fixed; }
+        .tabla-liquidacion td, .tabla-liquidacion th { padding: .45rem .5rem; }
+        .acciones-liquidacion { display:flex; justify-content:center; align-items:center; gap:.25rem; flex-wrap:nowrap; white-space:nowrap; }
+        .acciones-liquidacion .badge { font-size:.72rem !important; line-height:1.1; padding:.28rem .4rem; white-space:nowrap; }
+        .acciones-liquidacion .btn { font-size:.72rem; line-height:1.1; padding:.22rem .4rem; white-space:nowrap; }
+        .acciones-liquidacion .saldo-liq { font-size:.85rem; white-space:nowrap; }
+        .acciones-liquidacion .btn-renovacion { background:linear-gradient(180deg,#e8c15a,#c9971c); border:1px solid #a97c0f; color:#2b2100; }
+        .acciones-liquidacion .btn-renovacion:hover,.acciones-liquidacion .btn-renovacion:focus { background:linear-gradient(180deg,#f2cf73,#d6a625); border-color:#8f680c; color:#2b2100; }
+        .acciones-liquidacion .btn-cta-reactivada { background:linear-gradient(180deg,#1f5fa8,#174a86); border:1px solid #123a69; color:#fff; }
+        .acciones-liquidacion .btn-cta-reactivada:hover,.acciones-liquidacion .btn-cta-reactivada:focus { background:linear-gradient(180deg,#2a6dbd,#1c5496); border-color:#123a69; color:#fff; }
+        .col-folio-liq .badge { font-size:.85rem !important; white-space:nowrap; }
+        .tabla-liquidacion td:nth-child(2) { font-size:1rem; line-height:1.25; overflow-wrap:break-word; }
+        .tabla-liquidacion td:nth-child(3) small { font-size:.92rem; line-height:1.25; overflow-wrap:break-word; }
 
         @media print {
             body { background-color: #ffffff !important; }
@@ -448,13 +462,13 @@
                     </div>
 
                     <div class="table-responsive">
-                        <table class="table table-bordered table-striped align-middle mb-0 text-center">
+                        <table class="table table-bordered table-striped align-middle mb-0 text-center tabla-liquidacion">
                             <thead class="table-primary text-dark">
                                 <tr>
-                                    <th style="width: 15%;">N° CLIENTE / FOLIO</th>
+                                    <th style="width: 8%;">N° FOLIO</th>
                                     <th style="width: 30%;" class="text-start">NOMBRE COMPLETO</th>
-                                    <th style="width: 27%;" class="text-start">ARTÍCULO / CONCEPTO</th>
-                                    <th style="width: 28%;">SALDO / ACCIÓN</th>
+                                    <th style="width: 30%;" class="text-start">ARTÍCULO / CONCEPTO</th>
+                                    <th style="width: 32%;">SALDO / ACCIÓN</th>
                                 </tr>
                             </thead>
                             <tbody id="cuerpoTablaMenores1500"></tbody>
@@ -1623,19 +1637,22 @@
                 const urlRenovacion = `https://api.whatsapp.com/send?${paramTel}text=${encodeURIComponent(msgRenovacion)}`;
 
                 saldoHtml = `
-                    <div class="d-flex justify-content-center align-items-center gap-2 flex-wrap">
-                        <span class="badge bg-success fs-6">LIQUIDADO ($0.00)</span>
-                        <a href="${urlRenovacion}" target="_blank" onclick="event.stopPropagation()" class="btn btn-outline-success btn-sm fw-bold shadow-sm">
-                            🎉 Invitar Renovación
-                        </a>
-                    </div>`;
+                    <div class="acciones-liquidacion">
+                        <span class="badge bg-success">LIQUIDADO</span>
+                        <a href="${urlRenovacion}" target="_blank" onclick="event.stopPropagation()" class="btn btn-renovacion btn-sm fw-bold shadow-sm">
+                            🎉 Renovación
+                        </a>`;
             } else {
-                saldoHtml = `<span class="fw-bold text-danger fs-6">${formatearDinero(item.saldo)}</span>`;
+                saldoHtml = `<div class="acciones-liquidacion"><span class="fw-bold text-danger saldo-liq">${formatearDinero(item.saldo)}</span>`;
             }
-            saldoHtml += ` <button class="btn btn-outline-secondary btn-sm fw-bold" onclick="event.stopPropagation(); marcarReactivada('${item.id}')">Marcar reactivada</button>`;
+            // Cta reactivada solo en cuentas liquidadas ($0): la reactivación aplica cuando la cuenta en cero se vuelve a utilizar.
+            if (item.saldo === 0) {
+                saldoHtml += `<button class="btn btn-cta-reactivada btn-sm fw-bold shadow-sm" onclick="event.stopPropagation(); marcarReactivada('${item.id}')">Cta reactivada</button>`;
+            }
+            saldoHtml += `</div>`;
 
             let fila = `<tr class="fila-liquidacion" onclick="seleccionarCliente(${item.indexOriginal})" title="Clic para abrir tarjeta del cliente">
-                <td><span class="badge bg-dark fs-6">N° ${item.folio}</span></td>
+                <td class="col-folio-liq"><span class="badge bg-dark">N° ${item.folio}</span></td>
                 <td class="text-start"><strong>${item.nombre}</strong></td>
                 <td class="text-start text-secondary"><small>${item.articulo}</small></td>
                 <td>${saldoHtml}</td>
