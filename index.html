@@ -2098,10 +2098,7 @@
     }
 
     async function compartirPorWhatsApp() {
-        // Abrir la ventana de inmediato (dentro del clic) para que el navegador no la bloquee como popup.
-        const ventanaWhatsApp = window.open('', '_blank');
         const cliente = clientesBD[clienteSeleccionadoIndex];
-        if (!cliente) { if (ventanaWhatsApp) ventanaWhatsApp.close(); alert("Abre primero la ficha del cliente."); return; }
         let totalPagado = (cliente.historialPagos || []).reduce((sum, p) => sum + (parseFloat(p.abono) || 0), 0);
         let totalDescuentos = (cliente.historialPagos || []).reduce((sum, p) => sum + (parseFloat(p.descuento) || 0), 0);
         let totalCargos = (cliente.historialPagos || []).reduce((sum, p) => sum + (parseFloat(p.cargo) || 0), 0);
@@ -2131,15 +2128,7 @@
             fraseConfirmacion = `Agradecemos confirmar la fecha de su pago. Para cualquier duda o aclaración, por favor contáctenos.\n\n`;
         }
 
-        let url = "";
-        try {
-            url = await obtenerUrlEstadoCuenta(cliente);
-        } catch (e) {
-            console.error("No se pudo generar el enlace de estado de cuenta:", e);
-            if (ventanaWhatsApp) ventanaWhatsApp.close();
-            alert("No se pudo generar el enlace de estado de cuenta. Revisa tu conexión e inténtalo de nuevo.");
-            return;
-        }
+        const url = await obtenerUrlEstadoCuenta(cliente);
         const mensaje = `Hola *${cliente.nombre}*, te compartimos tu estado de cuenta en DISTINTA.COM.\n\n` +
                         `🔹 *Crédito N°:* ${cliente.folio}\n` +
                         `🔹 *Concepto:* ${cliente.articulo}\n` +
@@ -2148,17 +2137,10 @@
                         fraseConfirmacion +
                         `Revisa tu historial aquí: ${url}`;
 
-        const telLimpio = (cliente.telefono || "").replace(/\D/g, '').slice(-10);
-        const urlWhatsApp = telLimpio.length === 10
-            ? `https://wa.me/521${telLimpio}?text=${encodeURIComponent(mensaje)}`
-            : `https://wa.me/?text=${encodeURIComponent(mensaje)}`;
+        const telLimpio = (cliente.telefono || "").replace(/\D/g, '');
+        const parametroTelefono = telLimpio.length === 10 ? `phone=521${telLimpio}&` : "";
 
-        if (ventanaWhatsApp) {
-            ventanaWhatsApp.location.href = urlWhatsApp;
-        } else {
-            // Si el navegador bloqueó la ventana, navegar en la misma pestaña.
-            window.location.href = urlWhatsApp;
-        }
+        window.open(`https://api.whatsapp.com/send?${parametroTelefono}text=${encodeURIComponent(mensaje)}`, '_blank');
     }
 
     function verificarPermisosAcceso() {
