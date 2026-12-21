@@ -2673,7 +2673,7 @@ function metricas(c, hoy){
 // Política de incremento de préstamo (Rubén, 2026-12-20): solo al término normal
 // con saldo ≤20% del importe total, muy puntual en su ventana (≥90% de pagos), sin
 // atraso vigente ni cargos reales, una sola cuenta de efectivo activa y escalón
-// moderado (un nivel). Refinamiento: con buen historial y avance >60%, renovar el
+// moderado (un nivel). Refinamiento: con buen historial y avance >70%, renovar el
 // efectivo liquidando el saldo completo antes de término sí se puede, pero SIN
 // incremento (mismo monto). Artículo de alto costo: revisión previa obligatoria.
 const ESCALONES_PRESTAMO=[3000,5000,7000,8000,9000,10000,12000,15000,20000];
@@ -2737,7 +2737,7 @@ function evaluarCredito(cuentas, historial, hoy=new Date(), solicitud="articulo"
     incremento={aplica:bloqueos.length===0,bloqueos,saldoPct,puntualidadPct:puntInc===null?null:puntInc*100,
       escalon:escalonIncremento(montoPrestamoDe(cuentaInc.articulo)),cuotaActual:cuentaInc.cuota,folio:cuentaInc.folio};
   }
-  // Renovación anticipada liquidando: buen historial, avance >60% (saldo <40%),
+  // Renovación anticipada liquidando: buen historial, avance >70% (saldo <30%),
   // saldo aún arriba del 20% (si no, iría por incremento/término normal), sin atraso
   // ni cargos reales y una sola cuenta de efectivo. Mismo monto, sin incremento.
   let renovacionAnticipada=null;
@@ -2745,7 +2745,7 @@ function evaluarCredito(cuentas, historial, hoy=new Date(), solicitud="articulo"
     const montoActual=montoPrestamoDe(cuentaInc.articulo);
     const aplicaAnticipada=!incremento.aplica
       && cuentaInc.saldo>cuentaInc.precio*0.20
-      && cuentaInc.pct>60 && buenHistorial
+      && cuentaInc.pct>70 && buenHistorial
       && !ms.some(m=>m.atrasoVigente) && cargos===0
       && cuentasEfectivo.length===1;
     renovacionAnticipada={aplica:aplicaAnticipada,folio:cuentaInc.folio,
@@ -2764,12 +2764,12 @@ function evaluarCredito(cuentas, historial, hoy=new Date(), solicitud="articulo"
       razones.push(`⚠️ Antes de autorizar: revisar capacidad del nuevo pago semanal frente al actual ($${cuentaInc.cuota.toLocaleString("es-MX")}) y expediente vigente (domicilio y referencias).`); }
     else if(renovacionAnticipada&&renovacionAnticipada.aplica){
       decision="✅ RENOVAR EFECTIVO LIQUIDANDO SALDO (sin incremento)";
-      razones.push(`Buen historial y avance ${cuentaInc.pct.toFixed(1)}% > 60%, sin atraso vigente ni cargos reales; saldo ${incremento.saldoPct.toFixed(1)}% del importe total.`);
+      razones.push(`Buen historial y avance ${cuentaInc.pct.toFixed(1)}% > 70%, sin atraso vigente ni cargos reales; saldo ${incremento.saldoPct.toFixed(1)}% del importe total.`);
       razones.push(`Puede renovar su préstamo liquidando primero el saldo completo de $${cuentaInc.saldo.toLocaleString("es-MX")}${renovacionAnticipada.montoActual?`, por el mismo monto de $${renovacionAnticipada.montoActual.toLocaleString("es-MX")}`:" por el mismo monto"}.`);
       razones.push("⚠️ Sin incremento en esta renovación: la liquidación es antes de llegar a término normal. El incremento solo aplica al término normal, con saldo ≤20% y muy puntual.");
       razones.push("Antes de autorizar: confirmar liquidación total del saldo, capacidad del pago semanal y expediente vigente (domicilio y referencias)."); }
     else { decision="⏳ ESPERAR — incremento aún no aplica";
-      razones.push("Para incremento de préstamo se requiere llegar a término normal con saldo ≤20% y muy puntual, aunque ya pase del 60% pagado. Renovar antes liquidando el saldo, sin incremento, requiere buen historial, avance >60%, sin atraso ni cargos reales y una sola cuenta de efectivo.");
+      razones.push("Para incremento de préstamo se requiere llegar a término normal con saldo ≤20% y muy puntual, aunque ya pase del 70% pagado. Renovar antes liquidando el saldo, sin incremento, requiere buen historial, avance >70%, sin atraso ni cargos reales y una sola cuenta de efectivo.");
       incremento.bloqueos.forEach(b=>razones.push(`Falta: ${b}.`));
       if(cuentaInc.saldo>cuentaInc.precio*0.20){ falta=cuentaInc.saldo-cuentaInc.precio*0.20;
         const sem=cuentaInc.cuota?Math.ceil(falta/cuentaInc.cuota):null;
@@ -2780,16 +2780,16 @@ function evaluarCredito(cuentas, historial, hoy=new Date(), solicitud="articulo"
     falta=Math.max(0,peor.esperados*peor.cuota-peor.pagado); reevaluar="al regularizar y completar 4 pagos puntuales"; }
   else if(principal.saldo<=principal.precio*0.20&&buenHistorial){ decision="✅ RENOVAR / REACTIVAR";
     razones.push(`Saldo ${principal.saldo.toFixed(0)} ≤ 20% y buen historial.`); }
-  else if(principal.pct>60&&buenHistorial){ decision=articuloAltoCosto
+  else if(principal.pct>70&&buenHistorial){ decision=articuloAltoCosto
       ?"✅ SÍ APLICA PARA SEGUNDO CRÉDITO — artículo alto costo, revisión previa obligatoria"
       :"✅ SÍ APLICA PARA SEGUNDO CRÉDITO";
     razones.push(principal.efectivo?"Efectivo sí puede recibir artículo.":"Artículo sí puede recibir segundo artículo.");
-    razones.push(`Avance ${principal.pct.toFixed(1)}% > 60%, sin atrasos.`); }
+    razones.push(`Avance ${principal.pct.toFixed(1)}% > 70%, sin atrasos.`); }
   else { decision="⏳ ESPERAR — avance insuficiente";
-    falta=Math.max(0,principal.precio*0.60-(principal.precio-principal.saldo))+1;
+    falta=Math.max(0,principal.precio*0.70-(principal.precio-principal.saldo))+1;
     const sem=principal.cuota?Math.ceil(falta/principal.cuota):null;
-    reevaluar=sem?`en ~${sem} semanas pagando igual`:"al cruzar 60% pagado";
-    razones.push(`Lleva ${principal.pct.toFixed(1)}% pagado; para segundo crédito necesita pasar del 60%.`); }
+    reevaluar=sem?`en ~${sem} semanas pagando igual`:"al cruzar 70% pagado";
+    razones.push(`Lleva ${principal.pct.toFixed(1)}% pagado; para segundo crédito necesita pasar del 70%.`); }
   if(solicitud==="articulo"&&decision.startsWith("✅")&&(decision.includes("SEGUNDO CRÉDITO")||decision.includes("RENOVAR"))){
     if(precioArticulo>0){
       razones.push(`Artículo solicitado: precio a crédito $${precioArticulo.toLocaleString("es-MX")}${plazoArticulo?` a ${plazoArticulo} semanas`:""}; pago semanal estimado $${Math.round(pagoSemanalArticulo).toLocaleString("es-MX")}. Pago semanal actual $${pagoSemanalActual.toLocaleString("es-MX")} → total estimado $${Math.round(pagoSemanalActual+pagoSemanalArticulo).toLocaleString("es-MX")}.`);
