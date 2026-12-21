@@ -553,6 +553,7 @@
             <div id="controlesNavegacion">
                 <button class="btn btn-dark btn-sm me-2 fw-bold" id="btnVolver" onclick="mostrarBuscador()">⬅ Volver a Módulos</button>
                 <button class="btn btn-success btn-sm fw-bold text-white me-2" id="btnWhatsApp" onclick="compartirPorWhatsApp()">💬 Enviar por WhatsApp</button>
+                <div id="avisoWhatsAppEstado" class="alert alert-warning py-2 px-3 mt-2 d-none" role="alert"></div>
             </div>
             <div id="controlesEdicionAdmin">
                 <button class="btn btn-warning btn-sm fw-bold me-2 text-dark" id="btnEditarCliente" onclick="activarModoEdicion()">✏️ Editar Datos</button>
@@ -1368,7 +1369,7 @@
                             </td>
                             <td class="text-danger fw-bold">${formatearDinero(c.saldoActual)}</td>
                             <td onclick="event.stopPropagation()">
-                                <a href="${urlWha}" target="_blank" class="btn btn-sm btn-success fw-bold shadow-sm px-2 py-1">💬 Recordar</a>
+                                <a href="${urlWha}" target="_blank" rel="noopener" class="btn btn-sm btn-success fw-bold shadow-sm px-2 py-1">💬 Recordar</a>
                             </td>
                         </tr>`;
                 });
@@ -1691,7 +1692,7 @@
                 saldoHtml = `
                     <div class="acciones-liquidacion">
                         <span class="badge bg-success">LIQUIDADO</span>
-                        <a href="${urlRenovacion}" target="_blank" onclick="event.stopPropagation()" class="btn btn-renovacion btn-sm fw-bold shadow-sm">
+                        <a href="${urlRenovacion}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="btn btn-renovacion btn-sm fw-bold shadow-sm">
                             🎉 Renovación
                         </a>`;
             } else {
@@ -2245,8 +2246,61 @@
         document.getElementById("vistaBusqueda").classList.remove("d-none");
     }
 
+
+    // WhatsApp sin bloqueo de popup (Rubén, 2026-12-20): abrir la ventana de
+    // forma síncrona en el clic, antes de cualquier await a Firestore, y
+    // asignarle la URL al terminar. Si el navegador la bloquea (null) o algo
+    // falla, se muestra aviso visible con enlace directo y opción de copiar.
+    let ultimoRespaldoWhatsApp = { url: "", texto: "" };
+    async function copiarRespaldoWhatsApp() {
+        try { await navigator.clipboard.writeText(ultimoRespaldoWhatsApp.texto || ultimoRespaldoWhatsApp.url); }
+        catch (e) {
+            const ta = document.createElement("textarea");
+            ta.value = ultimoRespaldoWhatsApp.texto || ultimoRespaldoWhatsApp.url;
+            document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+        }
+        alert("✅ Texto copiado. Pégalo en WhatsApp; no se envió nada.");
+    }
+    window.copiarRespaldoWhatsApp = copiarRespaldoWhatsApp;
+    function mostrarRespaldoWhatsApp(url, texto, elementoAviso, mensaje) {
+        ultimoRespaldoWhatsApp = { url: url || "", texto: texto || "" };
+        const aviso = typeof elementoAviso === "string" ? document.getElementById(elementoAviso) : elementoAviso;
+        const html = `⚠️ ${mensaje || "El navegador bloqueó la ventana de WhatsApp."} ` +
+            (url ? `<a href="${url}" target="_blank" rel="noopener" class="fw-bold">Abrir WhatsApp aquí</a> · ` : "") +
+            `<button type="button" class="btn btn-link btn-sm fw-bold p-0 align-baseline" onclick="copiarRespaldoWhatsApp()">Copiar texto</button>`;
+        if (aviso) { aviso.innerHTML = html; aviso.classList.remove("d-none"); }
+        else alert((mensaje || "El navegador bloqueó la ventana de WhatsApp.") + (url ? "\n\nAbre este enlace:\n" + url : ""));
+    }
+    function abrirUrlWhatsAppSegura(url, texto, elementoAviso, ventanaPrevia) {
+        if (ventanaPrevia && !ventanaPrevia.closed) { ventanaPrevia.location.href = url; return true; }
+        const ventana = window.open(url, "_blank");
+        if (!ventana) { mostrarRespaldoWhatsApp(url, texto, elementoAviso); return false; }
+        return true;
+    }
+
+
+    function conTimeout(promesa, ms, mensaje) {
+        return Promise.race([promesa, new Promise((_, rechazar) => setTimeout(() => rechazar(new Error(mensaje || "Tiempo de espera agotado")), ms))]);
+    }
+    function mostrarRespaldoEnVentana(ventana, urlWhatsApp, aviso) {
+        if (!ventana || ventana.closed) return false;
+        try {
+            ventana.document.open();
+            ventana.document.write("<title>WhatsApp</title><div style='font-family:sans-serif;padding:24px;max-width:520px'><h3>No se pudo sincronizar el estado de cuenta</h3><p>" + aviso + "</p><p><a href='" + urlWhatsApp + "' style='display:inline-block;background:#25D366;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold'>Abrir WhatsApp aquí</a></p><p style='color:#666'>El mensaje va sin enlace de estado de cuenta; puedes enviarlo así o cerrar y reintentar.</p></div>");
+            ventana.document.close();
+            return true;
+        } catch (e) { return false; }
+    }
     async function compartirPorWhatsApp() {
         const cliente = clientesBD[clienteSeleccionadoIndex];
+        const avisoEstado = document.getElementById("avisoWhatsAppEstado");
+        if (avisoEstado) { avisoEstado.classList.add("d-none"); avisoEstado.innerHTML = ""; }
+        if (!cliente) { mostrarRespaldoWhatsApp("", "", avisoEstado, "No hay cliente seleccionado para enviar el estado de cuenta."); return; }
+        // Ventana en blanco SÍNCRONA en el clic, antes de esperar Firestore:
+        const ventanaWhatsApp = window.open("", "_blank");
+        if (ventanaWhatsApp) {
+            try { ventanaWhatsApp.document.write("<title>WhatsApp</title><p style='font-family:sans-serif;padding:24px'>Preparando estado de cuenta…</p>"); } catch (e) {}
+        }
         let totalPagado = (cliente.historialPagos || []).reduce((sum, p) => sum + (parseFloat(p.abono) || 0), 0);
         let totalDescuentos = (cliente.historialPagos || []).reduce((sum, p) => sum + (parseFloat(p.descuento) || 0), 0);
         let totalCargos = (cliente.historialPagos || []).reduce((sum, p) => sum + (parseFloat(p.cargo) || 0), 0);
@@ -2276,19 +2330,34 @@
             fraseConfirmacion = `Agradecemos confirmar la fecha de su pago. Para cualquier duda o aclaración, por favor contáctenos.\n\n`;
         }
 
-        const url = await obtenerUrlEstadoCuenta(cliente);
-        const mensaje = `Hola *${cliente.nombre}*, te compartimos tu estado de cuenta en DISTINTA.COM.\n\n` +
-                        `🔹 *Crédito N°:* ${cliente.folio}\n` +
-                        `🔹 *Concepto:* ${cliente.articulo}\n` +
-                        `🔹 *Saldo Restante:* ${formatearDinero(saldoActual)}\n\n` +
-                        detalleAtrasoTexto +
-                        fraseConfirmacion +
-                        `Revisa tu historial aquí: ${url}`;
+        try {
+            const url = await conTimeout(obtenerUrlEstadoCuenta(cliente), 8000, "La sincronización tardó más de 8 segundos");
+            const mensaje = `Hola *${cliente.nombre}*, te compartimos tu estado de cuenta en DISTINTA.COM.\n\n` +
+                            `🔹 *Crédito N°:* ${cliente.folio}\n` +
+                            `🔹 *Concepto:* ${cliente.articulo}\n` +
+                            `🔹 *Saldo Restante:* ${formatearDinero(saldoActual)}\n\n` +
+                            detalleAtrasoTexto +
+                            fraseConfirmacion +
+                            `Revisa tu historial aquí: ${url}`;
 
-        const telLimpio = (cliente.telefono || "").replace(/\D/g, '');
-        const parametroTelefono = telLimpio.length === 10 ? `phone=521${telLimpio}&` : "";
-
-        window.open(`https://api.whatsapp.com/send?${parametroTelefono}text=${encodeURIComponent(mensaje)}`, '_blank');
+            const telLimpio = (cliente.telefono || "").replace(/\D/g, '');
+            const parametroTelefono = telLimpio.length === 10 ? `phone=521${telLimpio}&` : "";
+            const urlWhatsApp = `https://api.whatsapp.com/send?${parametroTelefono}text=${encodeURIComponent(mensaje)}`;
+            abrirUrlWhatsAppSegura(urlWhatsApp, mensaje, avisoEstado, ventanaWhatsApp);
+        } catch (error) {
+            console.error("Error al compartir estado de cuenta por WhatsApp:", error);
+            const mensajeSinEnlace = `Hola *${cliente.nombre}*, te compartimos tu estado de cuenta en DISTINTA.COM.\n\n` +
+                            `🔹 *Crédito N°:* ${cliente.folio}\n` +
+                            `🔹 *Concepto:* ${cliente.articulo}\n` +
+                            `🔹 *Saldo Restante:* ${formatearDinero(saldoActual)}\n\n` +
+                            detalleAtrasoTexto + fraseConfirmacion;
+            const telLimpio2 = (cliente.telefono || "").replace(/\D/g, '');
+            const parametroTelefono2 = telLimpio2.length === 10 ? `phone=521${telLimpio2}&` : "";
+            const urlWhatsAppRespaldo = `https://api.whatsapp.com/send?${parametroTelefono2}text=${encodeURIComponent(mensajeSinEnlace)}`;
+            const avisoTexto = "No se pudo sincronizar el enlace del estado de cuenta (" + (error && error.message ? error.message : "error de conexión") + "). Se preparó WhatsApp sin enlace.";
+            mostrarRespaldoEnVentana(ventanaWhatsApp, urlWhatsAppRespaldo, avisoTexto);
+            mostrarRespaldoWhatsApp(urlWhatsAppRespaldo, mensajeSinEnlace, avisoEstado, avisoTexto);
+        }
     }
 
     function verificarPermisosAcceso() {
@@ -3012,7 +3081,7 @@ function abrirWhatsAppEvaluacion(){
   const area=document.getElementById("evalMensajeTexto"); if(!area) return;
   const url=urlWhatsAppMensaje(evalMensajeActual.cliente&&evalMensajeActual.cliente.telefono, area.value);
   if(!url){ document.getElementById("evalMensajeAviso").textContent="⚠️ Sin teléfono válido de 10 dígitos no se puede abrir WhatsApp; copia el texto."; return; }
-  window.open(url,"_blank");
+  abrirUrlWhatsAppSegura(url, area.value, document.getElementById("evalMensajeAviso"));
 }
 window.abrirWhatsAppEvaluacion=abrirWhatsAppEvaluacion;
 
@@ -3248,9 +3317,11 @@ async function copiarMensajeMasiva(){
 window.copiarMensajeMasiva=copiarMensajeMasiva;
 function abrirWhatsAppMasiva(){
   if(!filaMasivaActual) return;
-  const url=urlWhatsAppMensaje(filaMasivaActual.telefono,
-    document.getElementById("textoMensajeMasiva").value);
-  if(url) window.open(url,"_blank");
+  const texto=document.getElementById("textoMensajeMasiva").value;
+  const url=urlWhatsAppMensaje(filaMasivaActual.telefono, texto);
+  const aviso=document.getElementById("avisoMensajeMasiva");
+  if(!url){ if(aviso) aviso.textContent="⚠️ Sin teléfono válido de 10 dígitos no se puede abrir WhatsApp; copia el texto."; return; }
+  abrirUrlWhatsAppSegura(url, texto, aviso);
 }
 window.abrirWhatsAppMasiva=abrirWhatsAppMasiva;
 function exportarMasivaCSV(){
