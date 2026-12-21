@@ -2670,12 +2670,39 @@ function metricas(c, hoy){
     pct:precio?(precio-saldo)/precio*100:0, puntuales, fechasValidas:fechas.length, cuota, atrasoVigente, efectivo:esEfectivo(c), articulo:c.articulo||"",
     diaPago:dia===undefined?null:DIAS_NOMBRE[dia], margenDias:dia===undefined?null:margenDias(dia), textoDiaPago:textoDiaPago(dia)};
 }
-function evaluarCredito(cuentas, historial, hoy=new Date(), solicitud="articulo"){
+// Política de incremento de préstamo (Rubén, 2026-12-20): solo al término normal
+// con saldo ≤20% del importe total, muy puntual en su ventana (≥90% de pagos), sin
+// atraso vigente ni cargos reales, una sola cuenta de efectivo activa y escalón
+// moderado (un nivel). Refinamiento: con buen historial y avance >60%, renovar el
+// efectivo liquidando el saldo completo antes de término sí se puede, pero SIN
+// incremento (mismo monto). Artículo de alto costo: revisión previa obligatoria.
+const ESCALONES_PRESTAMO=[3000,5000,7000,8000,9000,10000,12000,15000,20000];
+function montoPrestamoDe(articulo){ const m=String(articulo||"").match(/\$\s*([\d,]+(?:\.\d+)?)/);
+  return m?parseFloat(m[1].replace(/,/g,""))||0:0; }
+function escalonIncremento(actual){ if(!actual) return null;
+  const sig=ESCALONES_PRESTAMO.find(e=>e>actual);
+  return sig?{actual,sugerido:sig}:null; }
+function evaluarCredito(cuentas, historial, hoy=new Date(), solicitud="articulo", opciones={}){
   const activas=cuentas.filter(c=>c.estadoCredito!=="archivado");
   const ms=activas.map(c=>metricas(c,hoy));
   const principal=ms.slice().sort((a,b)=>b.pct-a.pct)[0]||null;
   const peor=ms.slice().sort((a,b)=>(b.atrasoVigente-a.atrasoVigente)||(a.pct-b.pct))[0]||null;
   const exposicion=ms.reduce((s,m)=>s+m.saldo,0);
+  // Artículo solicitado (opcional, capturado en la evaluación): para advertir
+  // exposición resultante y nuevo pago semanal estimado antes de autorizar.
+  const precioArticulo=solicitud==="articulo"?num(opciones.precioArticulo||opciones.precioCreditoArticulo):0;
+  const plazoArticulo=solicitud==="articulo"?Math.max(0,Math.round(num(opciones.plazoArticulo||opciones.plazoSemanas))):0;
+  const pagoSemanalArticulo=solicitud==="articulo"?(num(opciones.pagoSemanalArticulo)||(precioArticulo&&plazoArticulo?precioArticulo/plazoArticulo:0)):0;
+  const pagoSemanalActual=ms.reduce((sum,m)=>sum+(m.cuota||0),0);
+  const exposicionResultante=exposicion+precioArticulo;
+  const articuloAltoCosto=!!(precioArticulo&&(precioArticulo>=10000
+    ||(pagoSemanalArticulo>0&&pagoSemanalActual>0&&pagoSemanalArticulo>pagoSemanalActual*0.5)
+    ||exposicionResultante>=15000));
+  const articuloSolicitado=solicitud==="articulo"?{precio:precioArticulo,plazo:plazoArticulo||null,
+    pagoSemanalEstimado:pagoSemanalArticulo,pagoSemanalActual,
+    pagoSemanalTotalEstimado:pagoSemanalActual+pagoSemanalArticulo,
+    exposicionActual:exposicion,exposicionResultante,altoCosto:articuloAltoCosto,
+    revisionPreviaObligatoria:articuloAltoCosto}:null;
   const cargos=ms.reduce((s,m)=>s+m.cargos,0);
   const pagos=ms.reduce((s,m)=>s+m.pagos,0), esperados=ms.reduce((s,m)=>s+m.esperados,0);
   const punt=ms.filter(m=>m.puntuales!==null);
@@ -2694,29 +2721,91 @@ function evaluarCredito(cuentas, historial, hoy=new Date(), solicitud="articulo"
   if(peor&&peor.atrasoVigente) score=Math.min(score,54);
   const razones=[]; let decision, falta=null, reevaluar=null;
   const buenHistorial=!ms.some(m=>m.atrasoVigente)&&score>=70;
+  // Incremento: se evalúa sobre la cuenta de efectivo, no sobre la de mayor avance.
+  const cuentasEfectivo=ms.filter(m=>m.efectivo);
+  const cuentaInc=solicitud==="efectivo"?cuentasEfectivo.slice().sort((a,b)=>b.pct-a.pct)[0]||null:null;
+  let incremento=null;
+  if(cuentaInc){
+    const puntInc=(cuentaInc.puntuales!==null&&cuentaInc.fechasValidas)?cuentaInc.puntuales/cuentaInc.fechasValidas:null;
+    const saldoPct=cuentaInc.precio?cuentaInc.saldo/cuentaInc.precio*100:100;
+    const bloqueos=[];
+    if(cuentaInc.saldo>cuentaInc.precio*0.20) bloqueos.push(`saldo ${saldoPct.toFixed(1)}% del importe total, arriba del 20% mínimo para incremento`);
+    if(puntInc===null||puntInc<0.90) bloqueos.push(`puntualidad ${puntInc===null?"sin fechas válidas":(puntInc*100).toFixed(0)+"% en su ventana"}, se requiere muy puntual (≥90%)`);
+    if(ms.some(m=>m.atrasoVigente)) bloqueos.push("atraso vigente en alguna cuenta activa");
+    if(cargos>0) bloqueos.push(`cargos reales aplicados en historial por $${cargos.toLocaleString("es-MX")}`);
+    if(cuentasEfectivo.length!==1) bloqueos.push(`${cuentasEfectivo.length} cuentas de efectivo activas, se requiere una sola`);
+    incremento={aplica:bloqueos.length===0,bloqueos,saldoPct,puntualidadPct:puntInc===null?null:puntInc*100,
+      escalon:escalonIncremento(montoPrestamoDe(cuentaInc.articulo)),cuotaActual:cuentaInc.cuota,folio:cuentaInc.folio};
+  }
+  // Renovación anticipada liquidando: buen historial, avance >60% (saldo <40%),
+  // saldo aún arriba del 20% (si no, iría por incremento/término normal), sin atraso
+  // ni cargos reales y una sola cuenta de efectivo. Mismo monto, sin incremento.
+  let renovacionAnticipada=null;
+  if(cuentaInc){
+    const montoActual=montoPrestamoDe(cuentaInc.articulo);
+    const aplicaAnticipada=!incremento.aplica
+      && cuentaInc.saldo>cuentaInc.precio*0.20
+      && cuentaInc.pct>60 && buenHistorial
+      && !ms.some(m=>m.atrasoVigente) && cargos===0
+      && cuentasEfectivo.length===1;
+    renovacionAnticipada={aplica:aplicaAnticipada,folio:cuentaInc.folio,
+      saldoLiquidar:cuentaInc.saldo,saldoPct:incremento.saldoPct,
+      montoActual,montoRenovacion:montoActual||null,sinIncremento:true};
+    incremento.renovacionAnticipada=renovacionAnticipada;
+  }
   if(!principal){ decision="Sin cuenta activa para evaluar"; }
+  else if(cuentaInc&&peor.atrasoVigente){ decision="⏳ ESPERAR — incremento: atraso vigente";
+    razones.push(`La cuenta ${peor.folio} va atrasada; para incremento primero debe quedar al corriente.`);
+    falta=Math.max(0,peor.esperados*peor.cuota-peor.pagado); reevaluar="al regularizar y completar 4 pagos puntuales"; }
+  else if(cuentaInc){
+    if(incremento.aplica){ decision="✅ INCREMENTO DE PRÉSTAMO (no segundo efectivo)";
+      razones.push(`Saldo ${incremento.saldoPct.toFixed(1)}% ≤ 20% del importe total y muy puntual (${incremento.puntualidadPct.toFixed(0)}% en su ventana), sin atraso ni cargos reales y una sola cuenta de efectivo activa.`);
+      razones.push(incremento.escalon?`Escalón moderado sugerido, un solo nivel: $${incremento.escalon.actual.toLocaleString("es-MX")} → $${incremento.escalon.sugerido.toLocaleString("es-MX")}.`:"Escalón moderado sugerido: subir un solo nivel, sin brincar montos.");
+      razones.push(`⚠️ Antes de autorizar: revisar capacidad del nuevo pago semanal frente al actual ($${cuentaInc.cuota.toLocaleString("es-MX")}) y expediente vigente (domicilio y referencias).`); }
+    else if(renovacionAnticipada&&renovacionAnticipada.aplica){
+      decision="✅ RENOVAR EFECTIVO LIQUIDANDO SALDO (sin incremento)";
+      razones.push(`Buen historial y avance ${cuentaInc.pct.toFixed(1)}% > 60%, sin atraso vigente ni cargos reales; saldo ${incremento.saldoPct.toFixed(1)}% del importe total.`);
+      razones.push(`Puede renovar su préstamo liquidando primero el saldo completo de $${cuentaInc.saldo.toLocaleString("es-MX")}${renovacionAnticipada.montoActual?`, por el mismo monto de $${renovacionAnticipada.montoActual.toLocaleString("es-MX")}`:" por el mismo monto"}.`);
+      razones.push("⚠️ Sin incremento en esta renovación: la liquidación es antes de llegar a término normal. El incremento solo aplica al término normal, con saldo ≤20% y muy puntual.");
+      razones.push("Antes de autorizar: confirmar liquidación total del saldo, capacidad del pago semanal y expediente vigente (domicilio y referencias)."); }
+    else { decision="⏳ ESPERAR — incremento aún no aplica";
+      razones.push("Para incremento de préstamo se requiere llegar a término normal con saldo ≤20% y muy puntual, aunque ya pase del 60% pagado. Renovar antes liquidando el saldo, sin incremento, requiere buen historial, avance >60%, sin atraso ni cargos reales y una sola cuenta de efectivo.");
+      incremento.bloqueos.forEach(b=>razones.push(`Falta: ${b}.`));
+      if(cuentaInc.saldo>cuentaInc.precio*0.20){ falta=cuentaInc.saldo-cuentaInc.precio*0.20;
+        const sem=cuentaInc.cuota?Math.ceil(falta/cuentaInc.cuota):null;
+        reevaluar=sem?`en ~${sem} semanas pagando igual, al bajar el saldo al 20%`:"al bajar el saldo al 20%"; }
+      else reevaluar="al completar 4 pagos puntuales en su ventana y sin cargos nuevos"; } }
   else if(peor.atrasoVigente){ decision="⏳ ESPERAR — atraso vigente";
     razones.push(`La cuenta ${peor.folio} va atrasada; es el candado aunque las demás vayan bien.`);
     falta=Math.max(0,peor.esperados*peor.cuota-peor.pagado); reevaluar="al regularizar y completar 4 pagos puntuales"; }
   else if(principal.saldo<=principal.precio*0.20&&buenHistorial){ decision="✅ RENOVAR / REACTIVAR";
     razones.push(`Saldo ${principal.saldo.toFixed(0)} ≤ 20% y buen historial.`); }
-  else if(principal.pct>60&&buenHistorial){
-    if(principal.efectivo&&solicitud==="efectivo"){ decision="✅ INCREMENTO DE PRÉSTAMO (no segundo efectivo)";
-      razones.push("Efectivo no recibe segundo efectivo; solo incremento según evaluación."); }
-    else { decision="✅ SÍ APLICA PARA SEGUNDO CRÉDITO";
-      razones.push(principal.efectivo?"Efectivo sí puede recibir artículo.":"Artículo sí puede recibir segundo artículo."); }
+  else if(principal.pct>60&&buenHistorial){ decision=articuloAltoCosto
+      ?"✅ SÍ APLICA PARA SEGUNDO CRÉDITO — artículo alto costo, revisión previa obligatoria"
+      :"✅ SÍ APLICA PARA SEGUNDO CRÉDITO";
+    razones.push(principal.efectivo?"Efectivo sí puede recibir artículo.":"Artículo sí puede recibir segundo artículo.");
     razones.push(`Avance ${principal.pct.toFixed(1)}% > 60%, sin atrasos.`); }
   else { decision="⏳ ESPERAR — avance insuficiente";
     falta=Math.max(0,principal.precio*0.60-(principal.precio-principal.saldo))+1;
     const sem=principal.cuota?Math.ceil(falta/principal.cuota):null;
     reevaluar=sem?`en ~${sem} semanas pagando igual`:"al cruzar 60% pagado";
     razones.push(`Lleva ${principal.pct.toFixed(1)}% pagado; para segundo crédito necesita pasar del 60%.`); }
+  if(solicitud==="articulo"&&decision.startsWith("✅")&&(decision.includes("SEGUNDO CRÉDITO")||decision.includes("RENOVAR"))){
+    if(precioArticulo>0){
+      razones.push(`Artículo solicitado: precio a crédito $${precioArticulo.toLocaleString("es-MX")}${plazoArticulo?` a ${plazoArticulo} semanas`:""}; pago semanal estimado $${Math.round(pagoSemanalArticulo).toLocaleString("es-MX")}. Pago semanal actual $${pagoSemanalActual.toLocaleString("es-MX")} → total estimado $${Math.round(pagoSemanalActual+pagoSemanalArticulo).toLocaleString("es-MX")}.`);
+      razones.push(`Exposición total actual $${exposicion.toLocaleString("es-MX")} → resultante $${exposicionResultante.toLocaleString("es-MX")} si se autoriza el artículo.`);
+      if(articuloAltoCosto) razones.push("⚠️ Artículo de alto costo: revisión previa obligatoria de capacidad y riesgo antes de autorizar, porque el nuevo pago semanal puede presionar sus pagos futuros. No autorizar solo por el buen historial.");
+      else razones.push("Antes de autorizar: revisar capacidad del nuevo pago semanal y expediente vigente.");
+    } else {
+      razones.push(`Exposición total actual $${exposicion.toLocaleString("es-MX")}. Si elige un artículo de alto costo, revisión previa obligatoria: capturar precio a crédito y plazo para estimar el nuevo pago semanal, revisar capacidad y riesgo antes de autorizar.`);
+    }
+  }
   if(ms.length>1) razones.push(`Barrido: ${ms.length} cuentas activas, exposición total $${exposicion.toLocaleString("es-MX")}.`);
   if(hist) razones.push(`Historial archivado: ${hist} crédito(s) anterior(es) contados.`);
   if(cargos>0) razones.push(`Cargos reales aplicados en historial: $${cargos.toLocaleString("es-MX")}.`);
   const cargoInfo=ms.reduce((s,m)=>s+(m.cargoAtrasoInicial||0),0);
   if(cargoInfo>0&&cargos===0) razones.push(`Cargo por atraso configurado (informativo, no aplicado): $${cargoInfo.toLocaleString("es-MX")}.`);
-  return {score,decision,razones,partes,cuentas:ms,exposicion,falta,reevaluar,historial:hist};
+  return {score,decision,razones,partes,cuentas:ms,exposicion,falta,reevaluar,historial:hist,incremento,renovacionAnticipada,articuloSolicitado};
 }
 
 
@@ -2770,6 +2859,94 @@ function seleccionarCuentasMismoCliente(consultado, cuentas){
   return {cuentas:seleccionadas, avisos};
 }
 
+// Fase 3 DistintaPay — Mensaje al cliente desde la evaluación (vista previa editable, nunca envío automático)
+function primerNombre(nombre){
+  const n=String(nombre||"").trim().split(/\s+/)[0]||"";
+  return n? n.charAt(0).toUpperCase()+n.slice(1).toLowerCase() : "";
+}
+function dineroMensaje(n){ return "$"+Math.round(Number(n)||0).toLocaleString("es-MX"); }
+function generarMensajeEvaluacion(cliente, r, solicitud){
+  const nombre=primerNombre(cliente&&cliente.nombre);
+  const saludo=nombre?`Hola ${nombre}, ¡buen día!`:"Hola, ¡buen día!";
+  const decision=String((r&&r.decision)||"");
+  const falta=r&&r.falta?dineroMensaje(r.falta):null;
+  const reevaluar=r&&r.reevaluar?String(r.reevaluar):null;
+  if(decision.includes("RENOVAR EFECTIVO LIQUIDANDO")){
+    const ra=r&&r.renovacionAnticipada;
+    const saldo=ra&&ra.saldoLiquidar?dineroMensaje(ra.saldoLiquidar):null;
+    const monto=ra&&ra.montoRenovacion?dineroMensaje(ra.montoRenovacion):null;
+    return `${saludo} Soy de Distinta.com. Revisamos tu cuenta y, por tu buen manejo de pagos, tienes la opción de renovar tu préstamo${monto?` por el mismo monto de ${monto}`:" por el mismo monto"} si primero liquidas tu saldo completo${saldo?` de ${saldo}`:""}. 🎉\n\nEn esta renovación anticipada no aplicaría incremento, porque la liquidación sería antes de llegar al término normal de tu préstamo; el incremento se revisa cuando un crédito llega a su término con saldo mínimo y pagos muy puntuales.\n\nSi te interesa, respóndeme por este medio y revisamos juntos la liquidación y la renovación. La autorización final queda sujeta a la revisión de tu capacidad de pago y de tu expediente vigente.\n\n¡Gracias por tu confianza!`;
+  }
+  if(decision.includes("RENOVAR")){
+    const art=r&&r.articuloSolicitado;
+    if(solicitud==="articulo"&&art&&art.altoCosto){
+      const pago=art.pagoSemanalEstimado?` El pago semanal estimado sería de ${dineroMensaje(art.pagoSemanalEstimado)}.`:"";
+      return `${saludo} Soy de Distinta.com. Revisamos tu cuenta y, por tu buen manejo de pagos, ya tienes la opción de renovar tu crédito con nosotros. 🎉\n\nComo el artículo que te interesa es de mayor monto, antes de autorizarlo necesitamos hacer una revisión previa contigo para confirmar que el nuevo pago semanal te quede cómodo.${pago} Si te interesa, respóndeme por este medio y lo revisamos juntos. La autorización final queda sujeta a esa revisión de capacidad y a tu expediente vigente.\n\n¡Gracias por tu confianza!`;
+    }
+    return `${saludo} Soy de Distinta.com. Revisamos tu cuenta y, por tu buen manejo de pagos, ya tienes la opción de renovar tu crédito con nosotros. 🎉\n\nSi te interesa, respóndeme por este medio y te comparto las opciones disponibles para que elijas la que mejor te convenga. La autorización final queda sujeta a la revisión de tu expediente.\n\n¡Gracias por tu confianza!`;
+  }
+  if(decision.includes("ESPERAR")&&decision.toLowerCase().includes("incremento")){
+    return `${saludo} Soy de Distinta.com. Revisamos tu cuenta para un posible incremento de tu préstamo y vas por muy buen camino con tus pagos. Todavía no es el momento de autorizarlo, porque para el incremento necesitamos que tu saldo baje a un monto mínimo y mantener tus pagos muy puntuales${falta?` (aproximadamente ${falta} para llegar a ese saldo mínimo)`:""}.\n\nSigue pagando como hasta ahora${reevaluar?` y lo volvemos a revisar ${reevaluar}`:" y lo volvemos a revisar más adelante"}. En cuanto cumplas esas condiciones, con gusto revisamos el incremento contigo.\n\n¡Gracias por tu confianza!`;
+  }
+  if(decision.includes("INCREMENTO")){
+    const esc=r&&r.incremento&&r.incremento.escalon?` de un solo escalón (por ejemplo, de ${dineroMensaje(r.incremento.escalon.actual)} a ${dineroMensaje(r.incremento.escalon.sugerido)})`:" moderado, de un solo escalón";
+    return `${saludo} Soy de Distinta.com. Revisamos tu cuenta y, por tu muy buen manejo de pagos, tienes la opción de solicitar un incremento${esc} de tu préstamo actual. 🎉\n\nNo sería un segundo préstamo separado, sino un aumento sobre el que ya tienes. Si te interesa, respóndeme por este medio y revisamos juntos el monto y el nuevo pago semanal. La autorización final queda sujeta a la revisión de tu capacidad de pago y de tu expediente vigente.\n\n¡Gracias por tu confianza!`;
+  }
+  if(decision.includes("SEGUNDO CRÉDITO")){
+    const que=solicitud==="efectivo" ? "un nuevo crédito" : "un artículo adicional a crédito";
+    const art=r&&r.articuloSolicitado;
+    if(solicitud==="articulo"&&art&&art.altoCosto){
+      const pago=art.pagoSemanalEstimado?` El pago semanal estimado sería de ${dineroMensaje(art.pagoSemanalEstimado)}.`:"";
+      return `${saludo} Soy de Distinta.com. Revisamos tu cuenta y, por tu buen manejo de pagos, ya puedes acceder a ${que} con nosotros. 🎉\n\nComo el artículo que te interesa es de mayor monto, antes de autorizarlo necesitamos hacer una revisión previa contigo para confirmar que el nuevo pago semanal te quede cómodo y cuidar tu historial.${pago} Si te interesa, respóndeme por este medio y lo revisamos juntos. La autorización final queda sujeta a esa revisión de capacidad y a tu expediente vigente.\n\n¡Gracias por tu confianza!`;
+    }
+    return `${saludo} Soy de Distinta.com. Revisamos tu cuenta y, por tu buen manejo de pagos, ya puedes acceder a ${que} con nosotros. 🎉\n\nSi te interesa, respóndeme por este medio y te comparto las opciones disponibles para que elijas la que mejor te convenga. La autorización final queda sujeta a la revisión de tu capacidad de pago y de tu expediente vigente.\n\n¡Gracias por tu confianza!`;
+  }
+  if(decision.includes("atraso vigente")){
+    return `${saludo} Soy de Distinta.com. Revisamos tu cuenta para un posible nuevo crédito. Por el momento, para cuidar tu historial y que puedas acceder a mejores opciones, primero necesitamos que tu cuenta quede al corriente${falta?` (el monto para regularizar es de ${falta})`:""}.\n\nEn cuanto quede regularizada${reevaluar?` y ${reevaluar}`:""}, con gusto volvemos a revisar tu cuenta para un nuevo crédito. Si necesitas que revisemos juntos tu saldo o tu fecha de pago, respóndeme por este medio y te apoyo.\n\n¡Gracias por tu confianza!`;
+  }
+  if(decision.includes("ESPERAR")){
+    return `${saludo} Soy de Distinta.com. Revisamos tu cuenta para un posible nuevo crédito y vas por muy buen camino con tus pagos. Todavía no es el momento de autorizarlo, porque aún falta avanzar un poco más en tu crédito actual${falta?` (aproximadamente ${falta} para llegar al avance necesario)`:""}.\n\nSigue pagando como hasta ahora${reevaluar?` y lo volvemos a revisar ${reevaluar}`:" y lo volvemos a revisar más adelante"}. En cuanto alcances el avance, con gusto te compartimos las opciones disponibles.\n\n¡Gracias por tu confianza!`;
+  }
+  return `${saludo} Soy de Distinta.com. Revisamos tu cuenta y, por el momento, no tenemos una opción de nuevo crédito para ofrecerte. Con gusto volvemos a revisarla más adelante conforme avance tu crédito actual.\n\nSi tienes alguna duda sobre tu saldo o tus pagos, respóndeme por este medio y te apoyo.\n\n¡Gracias por tu confianza!`;
+}
+function urlWhatsAppMensaje(telefono, texto){
+  const tel=typeof telNorm==="function" ? telNorm(telefono) : String(telefono||"").replace(/\D/g,"").slice(-10);
+  if(!tel||tel.length!==10) return null;
+  return `https://api.whatsapp.com/send?phone=521${tel}&text=${encodeURIComponent(String(texto||""))}`;
+}
+if(typeof module!=="undefined") module.exports={generarMensajeEvaluacion,urlWhatsAppMensaje,primerNombre};
+
+
+// Fase 3: vista previa editable del mensaje; nunca se envía solo.
+let evalMensajeActual={cliente:null,resultado:null,solicitud:"articulo"};
+function mostrarMensajeEvaluacion(){
+  const caja=document.getElementById("evalMensajeCaja"); if(!caja) return;
+  const texto=generarMensajeEvaluacion(evalMensajeActual.cliente,evalMensajeActual.resultado,evalMensajeActual.solicitud);
+  caja.style.display="block";
+  const area=document.getElementById("evalMensajeTexto"); area.value=texto;
+  const tel=telNorm(evalMensajeActual.cliente&&evalMensajeActual.cliente.telefono);
+  const btn=document.getElementById("evalMensajeWhatsApp");
+  const aviso=document.getElementById("evalMensajeAviso");
+  if(tel){ btn.disabled=false; aviso.textContent="Al abrir WhatsApp solo se precarga el texto: tú revisas y presionas enviar."; }
+  else { btn.disabled=true; aviso.textContent="⚠️ Este cliente no tiene teléfono válido de 10 dígitos: puedes copiar el texto, pero no abrir WhatsApp."; }
+  area.focus();
+}
+window.mostrarMensajeEvaluacion=mostrarMensajeEvaluacion;
+async function copiarMensajeEvaluacion(){
+  const area=document.getElementById("evalMensajeTexto"); if(!area) return;
+  const aviso=document.getElementById("evalMensajeAviso");
+  try{ await navigator.clipboard.writeText(area.value); aviso.textContent="✅ Texto copiado. Pégalo donde lo necesites; no se envió nada."; }
+  catch(e){ area.select(); document.execCommand("copy"); aviso.textContent="✅ Texto copiado. Pégalo donde lo necesites; no se envió nada."; }
+}
+window.copiarMensajeEvaluacion=copiarMensajeEvaluacion;
+function abrirWhatsAppEvaluacion(){
+  const area=document.getElementById("evalMensajeTexto"); if(!area) return;
+  const url=urlWhatsAppMensaje(evalMensajeActual.cliente&&evalMensajeActual.cliente.telefono, area.value);
+  if(!url){ document.getElementById("evalMensajeAviso").textContent="⚠️ Sin teléfono válido de 10 dígitos no se puede abrir WhatsApp; copia el texto."; return; }
+  window.open(url,"_blank");
+}
+window.abrirWhatsAppEvaluacion=abrirWhatsAppEvaluacion;
+
 async function abrirEvaluacionCredito(soloRecalcular){
   const cliente=clientesBD[clienteSeleccionadoIndex]; if(!cliente) return;
   const barrido=seleccionarCuentasMismoCliente(cliente,clientesBD);
@@ -2778,7 +2955,12 @@ async function abrirEvaluacionCredito(soloRecalcular){
   try{ const snap=await getDocs(collection(db,COLECCION_HISTORIAL));
     historial=snap.docs.map(d=>d.data()).filter(x=>esMismoCliente(cliente,x.datos||x)); }catch(e){}
   const sol=document.getElementById("evalSolicitud").value;
-  const r=evaluarCredito(cuentas,historial,new Date(),sol);
+  const datosArticulo=document.getElementById("evalArticuloDatos");
+  if(datosArticulo) datosArticulo.style.display=sol==="articulo"?"flex":"none";
+  const precioArticulo=parseFloat((document.getElementById("evalArticuloPrecio")||{}).value)||0;
+  const plazoArticulo=parseInt((document.getElementById("evalArticuloPlazo")||{}).value,10)||0;
+  const r=evaluarCredito(cuentas,historial,new Date(),sol,{precioArticulo,plazoArticulo});
+  evalMensajeActual={cliente,resultado:r,solicitud:sol};
   const dinero=n=>"$"+Math.round(n).toLocaleString("es-MX");
   document.getElementById("evalResultado").innerHTML=
    `<div class="text-center"><div style="font-size:44px;font-weight:800">${r.score}<small class="text-muted" style="font-size:18px">/100</small></div>
@@ -2789,7 +2971,17 @@ async function abrirEvaluacionCredito(soloRecalcular){
    Object.entries(r.partes).map(([k,v])=>`<div class="d-flex justify-content-between border-bottom py-1"><span>${k}</span><b>${v}</b></div>`).join("")+
    `<ul class="mt-2">${r.razones.map(x=>`<li>${x}</li>`).join("")}</ul>`+
    (barrido.avisos.length?`<div class="alert alert-warning py-2">${barrido.avisos.join("<br>")}</div>`:"")+
-   (r.falta?`<p><b>Cuánto falta:</b> ${dinero(r.falta)} · <b>Reevaluar:</b> ${r.reevaluar}</p>`:"");
+   (r.falta?`<p><b>Cuánto falta:</b> ${dinero(r.falta)} · <b>Reevaluar:</b> ${r.reevaluar}</p>`:"")+
+   `<div class="d-grid mt-3"><button type="button" class="btn btn-success fw-bold" onclick="mostrarMensajeEvaluacion()">💬 Mensaje al cliente</button></div>
+    <div id="evalMensajeCaja" style="display:none" class="mt-3">
+      <label class="form-label fw-bold">Vista previa editable (no se envía solo)</label>
+      <textarea id="evalMensajeTexto" class="form-control" rows="9"></textarea>
+      <div class="d-flex gap-2 mt-2 flex-wrap">
+        <button type="button" class="btn btn-outline-primary fw-bold" onclick="copiarMensajeEvaluacion()">📋 Copiar texto</button>
+        <button type="button" id="evalMensajeWhatsApp" class="btn btn-success fw-bold" onclick="abrirWhatsAppEvaluacion()">Abrir WhatsApp con texto precargado</button>
+      </div>
+      <p id="evalMensajeAviso" class="text-muted small mt-2"></p>
+    </div>`;
   if(!soloRecalcular) new bootstrap.Modal(document.getElementById("modalEvaluacion")).show();
 }
 window.abrirEvaluacionCredito=abrirEvaluacionCredito;
@@ -2804,8 +2996,13 @@ window.abrirEvaluacionCredito=abrirEvaluacionCredito;
 <label class="form-label fw-bold">¿Qué solicita el cliente?</label>
 <select id="evalSolicitud" class="form-select mb-3" onchange="abrirEvaluacionCredito(true)">
 <option value="articulo">Artículo</option><option value="efectivo">Préstamo en efectivo</option></select>
+<div id="evalArticuloDatos" class="row g-2 mb-3">
+<div class="col-7"><label class="form-label fw-bold">Precio a crédito del artículo solicitado (opcional)</label><input id="evalArticuloPrecio" type="number" min="0" step="any" class="form-control" placeholder="Ej. 18000" onchange="abrirEvaluacionCredito(true)"></div>
+<div class="col-5"><label class="form-label fw-bold">Plazo (semanas)</label><input id="evalArticuloPlazo" type="number" min="1" step="1" class="form-control" value="52" onchange="abrirEvaluacionCredito(true)"></div>
+<div class="col-12"><small class="text-muted">Si capturas precio y plazo, la evaluación estima el nuevo pago semanal y advierte exposición total y riesgo si es artículo de alto costo (revisión previa obligatoria).</small></div>
+</div>
 <div id="evalResultado"></div>
-<p class="text-muted small mt-2">Solo lectura: no guarda ni envía nada. La decisión final es de Rubén/equipo.</p>
+<p class="text-muted small mt-2">Solo lectura: no guarda ni envía nada. El mensaje solo se copia o se precarga en WhatsApp para que tú lo revises y lo envíes. La decisión final es de Rubén/equipo.</p>
 </div></div></div></div>
 </body>
 </html>
