@@ -513,7 +513,7 @@
                     </div>
                     <div id="resumenMasiva" class="mb-2"></div>
                     <div class="row g-2 mb-2 no-print">
-                        <div class="col-md-4"><select id="filtroMasiva" class="form-select" onchange="renderEvaluacionMasiva()">
+                        <div class="col-md-3"><select id="filtroMasiva" class="form-select" onchange="renderEvaluacionMasiva()">
                             <option value="todas">Todas las decisiones</option>
                             <option value="incremento">✅ Incremento préstamo</option>
                             <option value="liquidar_renovar">✅ Liquidar y renovar (sin incremento)</option>
@@ -522,12 +522,22 @@
                             <option value="esperar">⏳ Esperar</option>
                             <option value="atraso">⚠️ Atraso vigente</option>
                         </select></div>
-                        <div class="col-md-4"><input id="buscarMasiva" class="form-control" placeholder="Buscar folio, nombre o teléfono…" oninput="renderEvaluacionMasiva()"></div>
-                        <div class="col-md-4"><select id="ordenMasiva" class="form-select" onchange="renderEvaluacionMasiva()">
+                        <div class="col-md-3"><select id="filtroEstatusMasiva" class="form-select" onchange="renderEvaluacionMasiva()">
+                            <option value="todos">Todos los estatus SAE</option>
+                            <option value="CS">CS · Cliente selecto</option>
+                            <option value="CN">CN · Cliente normal</option>
+                            <option value="CNVO">CNVO · Cliente nuevo</option>
+                            <option value="CBN">CBN · Cliente bola negra</option>
+                            <option value="CINTER">CINTER · Atraso 2 a 5 sem.</option>
+                            <option value="CLIO">CLIO · Atraso 6 a 8 sem.</option>
+                            <option value="DESP">DESP · Demanda &gt;9 sem.</option>
+                        </select></div>
+                        <div class="col-md-3"><input id="buscarMasiva" class="form-control" placeholder="Buscar folio, nombre o teléfono…" oninput="renderEvaluacionMasiva()"></div>
+                        <div class="col-md-3"><select id="ordenMasiva" class="form-select" onchange="renderEvaluacionMasiva()">
                             <option value="accion">Orden: mejor acción primero</option>
                             <option value="score">Orden: calificación mayor</option>
                             <option value="falta">Orden: cuánto falta menor</option>
-                            <option value="exposicion">Orden: exposición mayor</option>
+                            <option value="exposicion">Orden: saldo a la fecha mayor</option>
                             <option value="folio">Orden: folio</option>
                         </select></div>
                     </div>
@@ -535,12 +545,12 @@
                     <div class="table-responsive" style="max-height:640px;overflow:auto">
                         <table class="table table-bordered table-striped align-middle mb-0 text-center">
                             <thead class="table-warning text-dark" style="position:sticky;top:0">
-                                <tr><th>FOLIO(S)</th><th class="text-start">CLIENTE</th><th>DECISIÓN / ACCIÓN</th><th>CALIF.</th><th>EXPOSICIÓN</th><th>CUÁNTO FALTA</th><th>CONTACTO</th></tr>
+                                <tr><th>FOLIO(S)</th><th class="text-start">CLIENTE</th><th>ESTATUS SAE</th><th>DECISIÓN / ACCIÓN</th><th>CALIF.</th><th>SALDO A LA FECHA</th><th>CUÁNTO FALTA</th><th>CONTACTO</th></tr>
                             </thead>
                             <tbody id="cuerpoTablaMasiva"></tbody>
                         </table>
                     </div>
-                    <p class="text-muted small mt-2">Políticas: segundo crédito &gt;70% pagado · renovar saldo ≤20% · incremento efectivo saldo ≤20% y muy puntual · renovar liquidando sin incremento &gt;70% · artículo alto costo con revisión previa al capturar precio/plazo en la evaluación individual. La peor cuenta manda. Decisión final: Rubén/equipo.</p>
+                    <p class="text-muted small mt-2">Estatus SAE calculado en automático, no se guarda: CS selecto · CN normal · CNVO nuevo · CBN bola negra · CINTER 2-5 sem. · CLIO 6-8 sem. · DESP &gt;9 sem. Folio: D semanal · DC catorcenal (semana sí, semana no) · DQ quincenal (margen días 1–3 y 16–18). Políticas: segundo crédito &gt;70% pagado · renovar saldo ≤20% · incremento efectivo saldo ≤20% y muy puntual · renovar liquidando sin incremento &gt;70% · artículo alto costo con revisión previa al capturar precio/plazo en la evaluación individual. La peor cuenta manda. Decisión final: Rubén/equipo.</p>
                 </div>
             </div>
 
@@ -2810,11 +2820,52 @@ function parseFechasPagos(pagos, hoy){
   }
   return fechas.filter(Boolean).sort((a,b)=>a-b);
 }
+// Periodicidad por folio (Rubén, 2026-12-21): 129D = cliente 129, Distinta,
+// pago semanal; 129DC = catorcenal (una semana sí y una no, cada 14 días en
+// su día de cobro); 129DQ = quincenal, con margen los 3 primeros días de cada
+// quincena (días 1–3 y 16–18). El sufijo del folio manda sobre el campo
+// periodo, porque en la app C y Q pueden venir ambos como "Quincenal".
+function periodicidadDe(c){
+  const folio=String((c&&(c.folioCiclo||c.folio))||"").trim().toUpperCase();
+  const m=folio.match(/^(\d+)\s*D\s*([CQ])?(?:\s*-\s*\d+)?$/);
+  let codigo=null;
+  if(m&&m[2]==="C") codigo="catorcenal";
+  else if(m&&m[2]==="Q") codigo="quincenal";
+  else if(/catorcen/i.test((c&&c.periodo)||"")) codigo="catorcenal";
+  else if(/quincen/i.test((c&&c.periodo)||"")) codigo="quincenal";
+  else codigo="semanal";
+  const info={
+    semanal:{codigo:"semanal",etiqueta:"Semanal",dias:7},
+    catorcenal:{codigo:"catorcenal",etiqueta:"Catorcenal (semana sí, semana no)",dias:14},
+    quincenal:{codigo:"quincenal",etiqueta:"Quincenal (margen días 1–3 y 16–18)",dias:15}
+  }[codigo];
+  return {...info,folio};
+}
+function inicioQuincena(fecha){
+  const d=new Date(fecha); d.setHours(12,0,0,0);
+  d.setDate(d.getDate()<=15?1:16); return d;
+}
+function siguienteQuincena(inicio){
+  const d=new Date(inicio); d.setHours(12,0,0,0);
+  if(d.getDate()===1) d.setDate(16);
+  else { d.setDate(1); d.setMonth(d.getMonth()+1); }
+  return d;
+}
+function textoPeriodicidad(per,dia){
+  if(per.codigo==="quincenal") return "Pago quincenal: margen días 1–3 y 16–18 de cada mes";
+  if(per.codigo==="catorcenal"){
+    if(dia===undefined) return "Pago catorcenal: cada 14 días (semana sí, semana no)";
+    const m=margenDias(dia);
+    return `Pago catorcenal: ${DIAS_NOMBRE[dia]} cada 14 días (semana sí, semana no; margen ${DIAS_CORTO[dia]}${m?"–"+DIAS_CORTO[(dia+m)%7]:""})`;
+  }
+  return textoDiaPago(dia);
+}
 function esEfectivo(c){ return /prestamo|efectivo/.test(norm(c.categoria)) || /prestamo/.test(norm(c.articulo)); }
 function metricas(c, hoy){
   const pagos=(c.historialPagos||[]).filter(p=>num(p.abono)>0);
   const pagado=pagos.reduce((s,p)=>s+num(p.abono),0);
   const cargosHistorial=(c.historialPagos||[]).reduce((s,p)=>s+Math.max(0,num(p.cargo)),0); // solo cargos reales aplicados
+  const numCargosReales=(c.historialPagos||[]).filter(p=>num(p.cargo)>0).length;
   const cargoAtrasoInicial=num(c.cargoAtrasoInicial); // informativo: el estado de cuenta NO lo suma al saldo
   const cargos=cargosHistorial; // cargoAtrasoInicial es solo informativo configurado: no aplicado, no penaliza ni se muestra como registrado
   const descuentos=(c.historialPagos||[]).reduce((s,p)=>s+num(p.descuento),0);
@@ -2825,25 +2876,72 @@ function metricas(c, hoy){
   const primer=fechas[0]||parseFecha(c.fechaAlta,hoy), ultimo=fechas[fechas.length-1]||null;
   const semanas=primer?Math.max(0,Math.floor((hoy-primer)/(7*864e5))+1):0;
   const dia=DIAS[norm(c.diaCobro)];
-  const periodoDias=c.periodo&&/quincen/i.test(c.periodo)?14:7;
-  // Esperados con margen: un vencimiento solo cuenta como esperado/atrasado cuando
-  // ya pasó la ventana de su día. Ej. vence sábado: sáb/dom/lun en margen, martes atraso;
-  // vence miércoles o jueves: al día siguiente ya puede marcar atraso.
-  let esperados;
-  if(dia!==undefined&&primer){
-    const ancla=new Date(primer); ancla.setHours(12,0,0,0);
-    ancla.setDate(ancla.getDate()-(((ancla.getDay()-dia)%7+7)%7)); // día programado de la semana del primer pago/alta
-    const limite=new Date(hoy); limite.setHours(12,0,0,0); limite.setDate(limite.getDate()-((dia===undefined?0:margenDias(dia))+1));
+  const periodicidad=periodicidadDe(c);
+  const periodoDias=periodicidad.dias;
+  // Esperados con margen: un vencimiento solo cuenta como esperado/atrasado
+  // cuando ya pasó su ventana. Semanal: margen por día de cobro. Catorcenal
+  // (DC): vencimientos cada 14 días desde el día programado de la semana del
+  // primer pago/alta, así la semana de descanso nunca marca atraso.
+  // Quincenal (DQ): quincenas que inician día 1 y 16, margen días 1–3 y
+  // 16–18; el vencimiento cuenta desde el día 4 / 19.
+  let esperados=0, ancla=null;
+  const hoyMediodia=new Date(hoy); hoyMediodia.setHours(12,0,0,0);
+  if(primer&&periodicidad.codigo==="quincenal"){
+    ancla=inicioQuincena(primer);
+    let inicio=new Date(ancla);
+    while(esperados<600){
+      const finMargen=new Date(inicio); finMargen.setDate(finMargen.getDate()+2);
+      if(finMargen>=hoyMediodia) break;
+      esperados++; inicio=siguienteQuincena(inicio);
+    }
+  } else if(primer&&(dia!==undefined||periodicidad.codigo==="catorcenal")){
+    ancla=new Date(primer); ancla.setHours(12,0,0,0);
+    if(dia!==undefined) ancla.setDate(ancla.getDate()-(((ancla.getDay()-dia)%7+7)%7));
+    const limite=new Date(hoyMediodia); limite.setDate(limite.getDate()-(((dia===undefined?0:margenDias(dia)))+1));
     esperados=limite<ancla?0:Math.floor((limite-ancla)/(periodoDias*864e5))+1;
   } else {
-    esperados=periodoDias===14?Math.ceil(semanas/2):semanas;
+    esperados=periodicidad.codigo==="semanal"?semanas:Math.ceil(semanas/2);
   }
-  const puntuales=(dia===undefined||!fechas.length)?null:fechas.filter(d=>dentroDeMargen(d,dia)).length;
+  // Puntualidad según periodicidad: semanal por ventana del día; catorcenal
+  // solo en su semana de pago (offset 0..margen cada 14 días, la semana de
+  // descanso no cuenta como puntual ni como atraso); quincenal días 1–3/16–18.
+  let puntuales=null;
+  if(fechas.length){
+    if(periodicidad.codigo==="quincenal"){
+      puntuales=fechas.filter(d=>{const dd=d.getDate(); return (dd>=1&&dd<=3)||(dd>=16&&dd<=18);}).length;
+    } else if(periodicidad.codigo==="catorcenal"&&ancla){
+      const margen=dia===undefined?0:margenDias(dia);
+      puntuales=fechas.filter(d=>{
+        const offset=((Math.round((d-ancla)/864e5)%14)+14)%14;
+        return offset<=margen;
+      }).length;
+    } else if(dia!==undefined){
+      puntuales=fechas.filter(d=>dentroDeMargen(d,dia)).length;
+    }
+  }
   const cuota=num(c.abonoSemanal);
   const atrasoVigente=cuota>0 && saldo>0 && esperados>0 && pagado < esperados*cuota - cuota*0.5;
-  return {folio:c.folioCiclo||c.folio,precio,pagado,saldo,cargos,cargosHistorial,cargoAtrasoInicial,descuentos,pagos:pagos.length,primer,ultimo,semanas,esperados,
+  const cuotasAtrasadas=atrasoVigente?Math.max(1,Math.ceil((esperados*cuota-pagado)/cuota-0.5)):0;
+  // Semanas de atraso consecutivo para estatus SAE: tiempo calendario desde
+  // el vencimiento más antiguo no cubierto (no cuotas × periodo, para no
+  // brincar a CINTER apenas vence una cuota catorcenal/quincenal).
+  let semanasAtraso=0, vencimientoAtrasado=null;
+  if(atrasoVigente&&ancla){
+    const indiceNoCubierto=Math.max(0,Math.floor(pagado/cuota));
+    if(periodicidad.codigo==="quincenal"){
+      vencimientoAtrasado=new Date(ancla);
+      for(let i=0;i<indiceNoCubierto;i++) vencimientoAtrasado=siguienteQuincena(vencimientoAtrasado);
+    } else {
+      vencimientoAtrasado=new Date(ancla);
+      vencimientoAtrasado.setDate(vencimientoAtrasado.getDate()+indiceNoCubierto*periodoDias);
+    }
+    semanasAtraso=Math.max(0,Math.floor((hoyMediodia-vencimientoAtrasado)/(7*864e5)));
+  } else if(atrasoVigente){
+    semanasAtraso=cuotasAtrasadas*(periodoDias/7);
+  }
+  return {folio:c.folioCiclo||c.folio,precio,pagado,saldo,cargos,cargosHistorial,numCargosReales,cargoAtrasoInicial,descuentos,pagos:pagos.length,primer,ultimo,semanas,esperados,cuotasAtrasadas,semanasAtraso,vencimientoAtrasado,periodoDias,periodicidad:periodicidad.codigo,periodicidadEtiqueta:periodicidad.etiqueta,
     pct:precio?(precio-saldo)/precio*100:0, puntuales, fechasValidas:fechas.length, cuota, atrasoVigente, efectivo:esEfectivo(c), articulo:c.articulo||"",
-    diaPago:dia===undefined?null:DIAS_NOMBRE[dia], margenDias:dia===undefined?null:margenDias(dia), textoDiaPago:textoDiaPago(dia)};
+    diaPago:dia===undefined?null:DIAS_NOMBRE[dia], margenDias:periodicidad.codigo==="quincenal"?2:(dia===undefined?null:margenDias(dia)), textoDiaPago:textoPeriodicidad(periodicidad,dia), textoPeriodicidad:textoPeriodicidad(periodicidad,dia)};
 }
 // Política de incremento de préstamo (Rubén, 2026-12-20): solo al término normal
 // con saldo ≤20% del importe total, muy puntual en su ventana (≥90% de pagos), sin
@@ -2857,6 +2955,43 @@ function montoPrestamoDe(articulo){ const m=String(articulo||"").match(/\$\s*([\
 function escalonIncremento(actual){ if(!actual) return null;
   const sig=ESCALONES_PRESTAMO.find(e=>e>actual);
   return sig?{actual,sugerido:sig}:null; }
+// Estatus SAE automático (Rubén, 2026-12-21): calculado, no se guarda en Firestore.
+// CS selecto, CN normal, CNVO nuevo, CBN bola negra, CINTER 2-5 sem. atraso,
+// CLIO 6-8, DESP >9. El atraso manda sobre CS/CN/CNVO.
+const ESTATUS_SAE={
+  CS:{nombre:"Cliente selecto",clase:"success"},
+  CN:{nombre:"Cliente normal",clase:"primary"},
+  CNVO:{nombre:"Cliente nuevo",clase:"info"},
+  CBN:{nombre:"Cliente bola negra",clase:"dark"},
+  CINTER:{nombre:"Atraso 2 a 5 semanas",clase:"warning"},
+  CLIO:{nombre:"Atraso 6 a 8 semanas",clase:"danger"},
+  DESP:{nombre:"Para demanda, más de 9 semanas",clase:"danger"}
+};
+function estatusSAEDe({score,ms,hist,principal,activas}){
+  const semanasAtraso=ms.reduce((m,x)=>Math.max(m,x.semanasAtraso||0),0);
+  const numCargos=ms.reduce((n,x)=>n+(x.numCargosReales||0),0);
+  const cargos=ms.reduce((n,x)=>n+(x.cargos||0),0);
+  const atraso=ms.some(x=>x.atrasoVigente);
+  // CBN manual: solo si ya existe un campo marcado; no se inventa campo nuevo.
+  const manual=(activas||[]).some(c=>{
+    const v=String(c.estatusSAE||c.estatus||c.estadoCliente||c.codigoCliente||"").trim().toUpperCase();
+    return v==="CBN"||c.bolaNegra===true||c.clienteBolaNegra===true;
+  });
+  let codigo,motivo;
+  if(manual){ codigo="CBN"; motivo="Marcado manual existente como bola negra."; }
+  else if(numCargos>=3&&score<40){ codigo="CBN"; motivo=`${numCargos} cargos reales y calificación ${score}/100: incumplimiento grave.`; }
+  else if(semanasAtraso>9){ codigo="DESP"; motivo=`${Math.round(semanasAtraso)} semanas de atraso consecutivo.`; }
+  else if(semanasAtraso>=6){ codigo="CLIO"; motivo=`${Math.round(semanasAtraso)} semanas de atraso consecutivo.`; }
+  else if(semanasAtraso>=2){ codigo="CINTER"; motivo=`${Math.round(semanasAtraso)} semanas de atraso consecutivo.`; }
+  else if(!hist&&principal&&principal.semanas<=8){ codigo="CNVO"; motivo=`Primeras ${principal.semanas} semana(s), sin historial liquidado.`; }
+  else if(!atraso&&cargos===0&&score>=85&&principal&&(principal.pct>=50||hist>0)){
+    codigo="CS"; motivo=`Calificación ${score}/100, sin atraso ni cargos reales, avance ${principal.pct.toFixed(1)}%${hist?` e historial liquidado (${hist})`:""}.`; }
+  else if(!atraso&&score>=60){ codigo="CN"; motivo=`Al corriente, calificación ${score}/100.`; }
+  else if(atraso){ codigo="CN"; motivo=`Atraso menor a 2 semanas (${Math.round(semanasAtraso)}), calificación ${score}/100: revisar, aún no CINTER.`; }
+  else { codigo="CN"; motivo=`Al corriente, calificación ${score}/100: revisar, aún no selecto.`; }
+  const e=ESTATUS_SAE[codigo];
+  return {codigo,nombre:e.nombre,clase:e.clase,etiqueta:`${codigo} · ${e.nombre}`,motivo,semanasAtraso,numCargosReales:numCargos};
+}
 function evaluarCredito(cuentas, historial, hoy=new Date(), solicitud="articulo", opciones={}){
   const activas=cuentas.filter(c=>c.estadoCredito!=="archivado");
   const ms=activas.map(c=>metricas(c,hoy));
@@ -2880,9 +3015,11 @@ function evaluarCredito(cuentas, historial, hoy=new Date(), solicitud="articulo"
     revisionPreviaObligatoria:articuloAltoCosto}:null;
   const cargos=ms.reduce((s,m)=>s+m.cargos,0);
   const pagos=ms.reduce((s,m)=>s+m.pagos,0), esperados=ms.reduce((s,m)=>s+m.esperados,0);
+  const montoEsperado=ms.reduce((s,m)=>s+m.esperados*(m.cuota||0),0);
+  const montoPagado=ms.reduce((s,m)=>s+m.pagado,0);
   const punt=ms.filter(m=>m.puntuales!==null);
   const puntualidad=punt.length? punt.reduce((s,m)=>s+m.puntuales,0)/Math.max(1,punt.reduce((s,m)=>s+(m.fechasValidas||0),0)) : 0.7;
-  const cumplimiento=esperados?Math.min(1,pagos/esperados):0.7;
+  const cumplimiento=montoEsperado?Math.min(1,montoPagado/montoEsperado):(esperados?Math.min(1,pagos/esperados):0.7);
   const avance=principal?principal.pct/100:0;
   const antiguedad=principal?Math.min(1,principal.semanas/26):0;
   const hist=(historial||[]).length;
@@ -2968,19 +3105,20 @@ function evaluarCredito(cuentas, historial, hoy=new Date(), solicitud="articulo"
   if(solicitud==="articulo"&&decision.startsWith("✅")&&(decision.includes("SEGUNDO CRÉDITO")||decision.includes("RENOVAR"))){
     if(precioArticulo>0){
       razones.push(`Artículo solicitado: precio a crédito $${precioArticulo.toLocaleString("es-MX")}${plazoArticulo?` a ${plazoArticulo} semanas`:""}; pago semanal estimado $${Math.round(pagoSemanalArticulo).toLocaleString("es-MX")}. Pago semanal actual $${pagoSemanalActual.toLocaleString("es-MX")} → total estimado $${Math.round(pagoSemanalActual+pagoSemanalArticulo).toLocaleString("es-MX")}.`);
-      razones.push(`Exposición total actual $${exposicion.toLocaleString("es-MX")} → resultante $${exposicionResultante.toLocaleString("es-MX")} si se autoriza el artículo.`);
+      razones.push(`Saldo total a la fecha actual $${exposicion.toLocaleString("es-MX")} → saldo resultante a la fecha $${exposicionResultante.toLocaleString("es-MX")} si se autoriza el artículo.`);
       if(articuloAltoCosto) razones.push("⚠️ Artículo de alto costo: revisión previa obligatoria de capacidad y riesgo antes de autorizar, porque el nuevo pago semanal puede presionar sus pagos futuros. No autorizar solo por el buen historial.");
       else razones.push("Antes de autorizar: revisar capacidad del nuevo pago semanal y expediente vigente.");
     } else {
-      razones.push(`Exposición total actual $${exposicion.toLocaleString("es-MX")}. Si elige un artículo de alto costo, revisión previa obligatoria: capturar precio a crédito y plazo para estimar el nuevo pago semanal, revisar capacidad y riesgo antes de autorizar.`);
+      razones.push(`Saldo total a la fecha actual $${exposicion.toLocaleString("es-MX")}. Si elige un artículo de alto costo, revisión previa obligatoria: capturar precio a crédito y plazo para estimar el nuevo pago semanal, revisar capacidad y riesgo antes de autorizar.`);
     }
   }
-  if(ms.length>1) razones.push(`Barrido: ${ms.length} cuentas activas, exposición total $${exposicion.toLocaleString("es-MX")}.`);
+  if(ms.length>1) razones.push(`Barrido: ${ms.length} cuentas activas, saldo total a la fecha $${exposicion.toLocaleString("es-MX")}.`);
   if(hist) razones.push(`Historial archivado: ${hist} crédito(s) anterior(es) contados.`);
   if(cargos>0) razones.push(`Cargos reales aplicados en historial: $${cargos.toLocaleString("es-MX")}.`);
   const cargoInfo=ms.reduce((s,m)=>s+(m.cargoAtrasoInicial||0),0);
   if(cargoInfo>0&&cargos===0) razones.push(`Cargo por atraso configurado (informativo, no aplicado): $${cargoInfo.toLocaleString("es-MX")}.`);
-  return {score,decision,razones,partes,cuentas:ms,exposicion,falta,reevaluar,historial:hist,incremento,renovacionAnticipada,articuloSolicitado};
+  const estatus=estatusSAEDe({score,ms,hist,principal,activas});
+  return {score,decision,razones,partes,cuentas:ms,exposicion,falta,reevaluar,historial:hist,incremento,renovacionAnticipada,articuloSolicitado,estatus};
 }
 
 
@@ -3140,9 +3278,10 @@ async function abrirEvaluacionCredito(soloRecalcular){
   document.getElementById("evalResultado").innerHTML=
    `<div class="text-center"><div style="font-size:44px;font-weight:800">${r.score}<small class="text-muted" style="font-size:18px">/100</small></div>
     <div class="progress mb-2"><div class="progress-bar" style="width:${r.score}%"></div></div>
-    <div class="alert ${r.decision.startsWith("✅")?"alert-success":"alert-warning"} fw-bold">${r.decision}</div></div>`+
+    <div class="alert ${r.decision.startsWith("✅")?"alert-success":"alert-warning"} fw-bold">${r.decision}</div>
+    <div class="mb-2"><span class="badge bg-${r.estatus.clase} ${r.estatus.clase==="warning"||r.estatus.clase==="info"?"text-dark":""} fs-6">Estatus SAE: ${r.estatus.etiqueta}</span><br><small class="text-muted">${r.estatus.motivo} Calculado en automático, no se guarda.</small></div></div>`+
    r.cuentas.map(c=>`<div class="d-flex justify-content-between border-bottom py-1"><span>${c.folio} · ${c.articulo}<br><small class="text-muted">${c.textoDiaPago}</small></span><b>${c.pct.toFixed(1)}% pagado · saldo ${dinero(c.saldo)}${c.atrasoVigente?" · ⚠️ atrasada":""}</b></div>`).join("")+
-   `<div class="d-flex justify-content-between border-bottom py-1"><span>Cuentas activas / exposición</span><b>${r.cuentas.length} · ${dinero(r.exposicion)}</b></div>`+
+   `<div class="d-flex justify-content-between border-bottom py-1"><span>Cuentas activas / saldo a la fecha</span><b>${r.cuentas.length} · ${dinero(r.exposicion)}</b></div>`+
    Object.entries(r.partes).map(([k,v])=>`<div class="d-flex justify-content-between border-bottom py-1"><span>${k}</span><b>${v}</b></div>`).join("")+
    `<ul class="mt-2">${r.razones.map(x=>`<li>${x}</li>`).join("")}</ul>`+
    (barrido.avisos.length?`<div class="alert alert-warning py-2">${barrido.avisos.join("<br>")}</div>`:"")+
@@ -3226,10 +3365,11 @@ function clasificarGrupoMasiva(cuentasGrupo,historial,hoy){
   return {
     cliente:rep, nombre:rep.nombre||"", telefono:rep.telefono||"",
     folios:resultado.cuentas.map(c=>c.folio),
+    periodicidades:[...new Set(resultado.cuentas.map(c=>c.periodicidadEtiqueta).filter(Boolean))],
     cuentas:resultado.cuentas, numCuentas:resultado.cuentas.length,
     categoria, etiqueta:CATEGORIAS_MASIVA[categoria].etiqueta,
     orden:CATEGORIAS_MASIVA[categoria].orden,
-    decision:resultado.decision, score:resultado.score,
+    decision:resultado.decision, score:resultado.score, estatus:resultado.estatus,
     exposicion:resultado.exposicion, falta:resultado.falta,
     reevaluar:resultado.reevaluar, razones:resultado.razones,
     solicitud, resultado
@@ -3247,11 +3387,12 @@ function evaluarMasiva(cuentas,historial,hoy){
   }).sort((a,b)=>a.orden-b.orden||b.score-a.score);
 }
 
-function filtrarMasiva(filas,filtro,busqueda){
+function filtrarMasiva(filas,filtro,busqueda,filtroEstatus){
   const q=String(busqueda||"").toLowerCase().trim();
   return (filas||[]).filter(f=>
     (!filtro||filtro==="todas"||f.categoria===filtro) &&
-    (!q||(f.nombre+" "+f.folios.join(" ")+" "+f.telefono).toLowerCase().includes(q)));
+    (!filtroEstatus||filtroEstatus==="todos"||(f.estatus&&f.estatus.codigo===filtroEstatus)) &&
+    (!q||(f.nombre+" "+f.folios.join(" ")+" "+f.telefono+" "+((f.periodicidades||[]).join(" "))+" "+((f.estatus&&f.estatus.etiqueta)||"")).toLowerCase().includes(q)));
 }
 function ordenarMasiva(filas,criterio){
   const copia=(filas||[]).slice();
@@ -3264,14 +3405,14 @@ function ordenarMasiva(filas,criterio){
 }
 function csvMasiva(filas){
   const esc=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"';
-  const lineas=[["Folio(s)","Nombre","Telefono","Cuentas activas","Categoria","Decision","Calificacion","Exposicion","Cuanto falta","Reevaluar"].join(",")];
-  for(const f of filas||[]) lineas.push([f.folios.join(" / "),f.nombre,f.telefono,f.numCuentas,
-    f.etiqueta,f.decision,f.score,Math.round(f.exposicion),
+  const lineas=[["Folio(s)","Periodicidad","Nombre","Telefono","Cuentas activas","Categoria","Decision","Calificacion","Estatus SAE","Motivo estatus","Saldo a la fecha","Cuanto falta","Reevaluar"].join(",")];
+  for(const f of filas||[]) lineas.push([f.folios.join(" / "),(f.periodicidades||[]).join(" / "),f.nombre,f.telefono,f.numCuentas,
+    f.etiqueta,f.decision,f.score,(f.estatus&&f.estatus.etiqueta)||"",(f.estatus&&f.estatus.motivo)||"",Math.round(f.exposicion),
     f.falta==null?"":Math.round(f.falta),f.reevaluar||""].map(esc).join(","));
   return "\ufeff"+lineas.join("\r\n");
 }
 if(typeof module!=="undefined") module.exports={agruparClientesMasiva,clasificarGrupoMasiva,
-  evaluarMasiva,filtrarMasiva,ordenarMasiva,csvMasiva,CATEGORIAS_MASIVA};
+  evaluarMasiva,filtrarMasiva,ordenarMasiva,csvMasiva,CATEGORIAS_MASIVA,estatusSAEDe,ESTATUS_SAE,periodicidadDe,metricas,evaluarCredito};
 
 
 // ---- Módulo 6: Evaluación masiva (solo lectura, nunca envío automático) ----
@@ -3294,7 +3435,8 @@ function filasMasivaVisibles(){
   const filtro=(document.getElementById("filtroMasiva")||{}).value||"todas";
   const busqueda=(document.getElementById("buscarMasiva")||{}).value||"";
   const orden=(document.getElementById("ordenMasiva")||{}).value||"accion";
-  return ordenarMasiva(filtrarMasiva(filasMasiva,filtro,busqueda),orden);
+  const filtroEstatus=(document.getElementById("filtroEstatusMasiva")||{}).value||"todos";
+  return ordenarMasiva(filtrarMasiva(filasMasiva,filtro,busqueda,filtroEstatus),orden);
 }
 function renderEvaluacionMasiva(){
   const dinero=n=>"$"+Math.round(n||0).toLocaleString("es-MX");
@@ -3316,15 +3458,16 @@ function renderEvaluacionMasiva(){
     const idx=filasMasiva.indexOf(f);
     const color=f.categoria==="atraso"?"danger":f.categoria==="esperar"?"warning":"success";
     return `<tr>
-      <td class="fw-bold">${escMasiva(f.folios.join(" / "))}</td>
+      <td class="fw-bold">${escMasiva(f.folios.join(" / "))}<br><small class="text-muted fw-normal">${escMasiva((f.periodicidades||[]).join(" / "))}</small></td>
       <td class="text-start">${escMasiva(f.nombre)}<br><small class="text-muted">${escMasiva(f.telefono||"sin teléfono")} · ${f.numCuentas} cuenta(s)</small></td>
+      <td><span class="badge bg-${f.estatus?f.estatus.clase:"secondary"} ${f.estatus&&(f.estatus.clase==="warning"||f.estatus.clase==="info")?"text-dark":""}">${escMasiva(f.estatus?f.estatus.etiqueta:"—")}</span><br><small class="text-muted">${escMasiva(f.estatus?f.estatus.motivo:"")}</small></td>
       <td><span class="badge bg-${color} ${color==="warning"?"text-dark":""}">${escMasiva(f.etiqueta)}</span><br><small>${escMasiva(f.decision)}</small></td>
       <td class="fw-bold fs-5">${f.score}<small class="text-muted">/100</small></td>
       <td>${dinero(f.exposicion)}</td>
       <td>${f.falta?dinero(f.falta)+"<br><small class='text-muted'>"+escMasiva(f.reevaluar||"")+"</small>":"—"}</td>
       <td><button type="button" class="btn btn-success btn-sm fw-bold" onclick="mensajeMasiva(${idx})">💬 Mensaje</button></td>
     </tr>`;
-  }).join("")||`<tr><td colspan="7" class="text-muted py-3">Sin clientes para este filtro.</td></tr>`;
+  }).join("")||`<tr><td colspan="8" class="text-muted py-3">Sin clientes para este filtro.</td></tr>`;
 }
 window.renderEvaluacionMasiva=renderEvaluacionMasiva;
 function mensajeMasiva(idx){
@@ -3382,7 +3525,7 @@ window.exportarMasivaCSV=exportarMasivaCSV;
 <div id="evalArticuloDatos" class="row g-2 mb-3">
 <div class="col-7"><label class="form-label fw-bold">Precio a crédito del artículo solicitado (opcional)</label><input id="evalArticuloPrecio" type="number" min="0" step="any" class="form-control" placeholder="Ej. 18000" onchange="abrirEvaluacionCredito(true)"></div>
 <div class="col-5"><label class="form-label fw-bold">Plazo (semanas)</label><input id="evalArticuloPlazo" type="number" min="1" step="1" class="form-control" value="52" onchange="abrirEvaluacionCredito(true)"></div>
-<div class="col-12"><small class="text-muted">Si capturas precio y plazo, la evaluación estima el nuevo pago semanal y advierte exposición total y riesgo si es artículo de alto costo (revisión previa obligatoria).</small></div>
+<div class="col-12"><small class="text-muted">Si capturas precio y plazo, la evaluación estima el nuevo pago semanal y advierte saldo total a la fecha y riesgo si es artículo de alto costo (revisión previa obligatoria).</small></div>
 </div>
 <div id="evalResultado"></div>
 <p class="text-muted small mt-2">Solo lectura: no guarda ni envía nada. El mensaje solo se copia o se precarga en WhatsApp para que tú lo revises y lo envíes. La decisión final es de Rubén/equipo.</p>
