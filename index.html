@@ -213,10 +213,16 @@
                                         <input type="text" id="regNombre" class="form-control" placeholder="Nombre del cliente" required>
                                     </div>
                                 </div>
-                                <!-- CAMPO: TELÉFONO WHATSAPP 10 DÍGITOS -->
-                                <div class="mb-2">
-                                    <label class="form-label small fw-bold text-success">📱 Teléfono WhatsApp (10 dígitos)</label>
-                                    <input type="tel" id="regTelefono" class="form-control border-success" placeholder="Ej: 4421234567" maxlength="10" pattern="[0-9]{10}" required>
+                                <!-- CAMPOS: TELÉFONO WHATSAPP + FECHA DE NACIMIENTO (Rubén, 2026-12-28) -->
+                                <div class="row g-2 mb-2">
+                                    <div class="col-6">
+                                        <label class="form-label small fw-bold text-success">📱 Teléfono WhatsApp (10 dígitos)</label>
+                                        <input type="tel" id="regTelefono" class="form-control border-success" placeholder="Ej: 4421234567" maxlength="10" pattern="[0-9]{10}" required>
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small fw-bold text-primary">🎂 Fecha de nacimiento</label>
+                                        <input type="date" id="regFechaNacimiento" class="form-control border-primary" title="Para promociones, felicitaciones o regalo especial">
+                                    </div>
                                 </div>
                                 <div class="mb-2">
                                     <label class="form-label small fw-bold">Dirección Completa</label>
@@ -1150,12 +1156,32 @@
         }
     }
 
-    // Alta de cliente incluyendo el campo Teléfono WhatsApp
+    // Fecha de nacimiento (Rubén, 2026-12-28): se guarda YYYY-MM-DD con año
+    // completo en el campo fechaNacimiento. Opcional: si no se conoce, queda
+    // vacía y se puede capturar después editando la ficha. No se incluye en
+    // el estado de cuenta público.
+    function fechaNacimientoValida(valor) {
+        if (!valor) return true;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false;
+        const fecha = new Date(valor + "T12:00:00");
+        if (isNaN(fecha.getTime())) return false;
+        const hoy = new Date(); hoy.setHours(23, 59, 59, 999);
+        return fecha.getFullYear() >= 1900 && fecha <= hoy;
+    }
+    function formatearFechaNacimiento(valor) {
+        if (!valor || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return "Sin registrar";
+        const [anio, mes, dia] = valor.split("-");
+        return `${dia}/${mes}/${anio}`;
+    }
+
+    // Alta de cliente incluyendo Teléfono WhatsApp y Fecha de nacimiento
     async function registrarCliente(event) {
         event.preventDefault();
         const folio = document.getElementById("regNumero").value.trim();
         const nombre = document.getElementById("regNombre").value.trim();
         const telefono = document.getElementById("regTelefono").value.replace(/\D/g, '').slice(-10);
+        const fechaNacimiento = document.getElementById("regFechaNacimiento").value;
+        if (!fechaNacimientoValida(fechaNacimiento)) { alert("Revisa la fecha de nacimiento: no puede ser una fecha futura."); return; }
         const direccion = document.getElementById("regDireccion").value.trim();
         const categoria = document.getElementById("regCategoria").value;
         const periodo = document.getElementById("regPeriodo").value;
@@ -1184,6 +1210,7 @@
                 fechaAlta: new Date().toISOString(),
                 nombre,
                 telefono,
+                fechaNacimiento,
                 direccion,
                 categoria,
                 periodo,
@@ -1964,6 +1991,7 @@
             <div class="col-md-6">
                 <p class="mb-1"><strong>NOMBRE:</strong> <span>${cliente.nombre}</span></p>
                 <p class="mb-1"><strong>TELÉFONO WHATSAPP:</strong> ${telVisual}</p>
+                <p class="mb-1"><strong>🎂 FECHA DE NACIMIENTO:</strong> <span>${formatearFechaNacimiento(cliente.fechaNacimiento)}</span></p>
                 <p class="mb-1"><strong>DIRECCIÓN:</strong> <span>${cliente.direccion}</span></p>
                 <p class="mb-1"><strong>ZONA:</strong> <span>${cliente.zona || 'Local'}</span></p>
                 <p class="mb-1"><strong>DÍA DE COBRO:</strong> <span class="badge bg-primary fs-6">${cliente.diaCobro || 'Sin asignar'}</span></p>
@@ -1994,6 +2022,7 @@
                 <div class="col-md-6">
                     <div class="mb-2"><strong>NOMBRE:</strong><input type="text" id="editNombre" class="form-control form-control-sm" value="${cliente.nombre}"></div>
                     <div class="mb-2"><strong>TELÉFONO WHATSAPP (10 DÍGITOS):</strong><input type="tel" id="editTelefono" class="form-control form-control-sm border-success" maxlength="10" value="${cliente.telefono || ''}"></div>
+                    <div class="mb-2"><strong>🎂 FECHA DE NACIMIENTO:</strong><input type="date" id="editFechaNacimiento" class="form-control form-control-sm border-primary" value="${cliente.fechaNacimiento || ''}"></div>
                     <div class="mb-2"><strong>DIRECCIÓN:</strong><input type="text" id="editDireccion" class="form-control form-control-sm" value="${cliente.direccion}"></div>
                     <div class="mb-2"><strong>DÍA DE COBRO:</strong>
                         <select id="editDiaCobro" class="form-select form-select-sm fw-bold text-primary">
@@ -2022,6 +2051,8 @@
         } else {
             const nombreNue = document.getElementById("editNombre").value.trim();
             const telefonoNue = document.getElementById("editTelefono").value.replace(/\D/g, '').slice(-10);
+            const fechaNacimientoNue = document.getElementById("editFechaNacimiento").value;
+            if (!fechaNacimientoValida(fechaNacimientoNue)) { alert("Revisa la fecha de nacimiento: no puede ser una fecha futura."); return; }
             const direccionNue = document.getElementById("editDireccion").value.trim();
             const diaCobroNue = document.getElementById("editDiaCobro").value;
             const categoriaNue = document.getElementById("editCategoria").value;
@@ -2036,6 +2067,7 @@
                 await updateDoc(ref, {
                     nombre: nombreNue,
                     telefono: telefonoNue,
+                    fechaNacimiento: fechaNacimientoNue,
                     direccion: direccionNue,
                     diaCobro: diaCobroNue,
                     categoria: categoriaNue,
